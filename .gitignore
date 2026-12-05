@@ -1,0 +1,16 @@
+# Secrets
+rest_key
+js_key
+.env
+
+# Original plan (contains lodging info) — only the sanitized copy is committed
+전주_1박_2일_여행_계획_12_2526.xlsx
+
+# OS / tooling
+.DS_Store
+__pycache__/
+.venv/
+.cache/
+
+# Lodging coordinates (kept local; never published)
+private/

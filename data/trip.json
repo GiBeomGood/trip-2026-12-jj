@@ -1,0 +1,141 @@
+{
+  "title": "전주 1박 2일",
+  "subtitle": "2026.12.25(금) ~ 12.26(토) · 자차",
+  "days": [
+    {
+      "day": 1,
+      "label": "1일차",
+      "date": "12/25(금)",
+      "start": "11:00",
+      "items": [
+        {
+          "type": "stop", "id": "hasookyoung",
+          "name": "하숙영 가마솥비빔밥", "desc": "점심 · 가마솥 육회비빔밥",
+          "address": "전북특별자치도 전주시 완산구 전라감영5길 19-3",
+          "lat": 35.81742290205506, "lng": 127.14581212084875, "kakaoId": "2040577733",
+          "duration": 60,
+          "note": "이동 중 테이블링 앱으로 원격줄서기 미리 걸기 (가능 시간은 전날 앱에서 확인). 11:00~19:50, 브레이크 15:30~17:30, 연중무휴. 가게 주차 가능.",
+          "tel": "063-285-4288"
+        },
+        { "type": "move", "mode": "car", "minutes": 10 },
+        { "type": "lodging", "name": "숙소 · 주차, 짐 맡기기", "duration": 10 },
+        { "type": "move", "mode": "walk", "minutes": 10 },
+        {
+          "type": "stop", "id": "gyeonggijeon",
+          "name": "경기전 + 어진박물관", "desc": "조선 태조 어진을 모신 곳",
+          "address": "전북특별자치도 전주시 완산구 태조로 44",
+          "lat": 35.81537944320413, "lng": 127.1497232503336, "kakaoId": "10170551",
+          "duration": 60, "cost": 6000,
+          "note": "동절기 09:00~18:00 (입장은 1시간 전까지). 어른 3,000원, 어진박물관 포함."
+        },
+        { "type": "move", "mode": "walk", "minutes": 10 },
+        {
+          "type": "stop", "id": "jeondong",
+          "name": "전동성당", "desc": "외관 사진 위주",
+          "address": "전북특별자치도 전주시 완산구 태조로 51",
+          "lat": 35.8133287976839, "lng": 127.149221479663, "kakaoId": "12760599",
+          "duration": 20,
+          "note": "성탄 미사 시간에는 내부 관람이 어려울 수 있음."
+        },
+        {
+          "type": "activity", "name": "한옥마을 골목 산책", "duration": 50,
+          "note": "한복 대여는 선택. 성탄절이라 사람 많음. 산책 끝을 카페(오목대길) 쪽으로."
+        },
+        {
+          "type": "stop", "id": "grandma-cafe",
+          "name": "외할머니솜씨", "desc": "카페 · 흑임자 팥빙수, 겨울엔 단팥죽·쌍화탕",
+          "address": "전북특별자치도 전주시 완산구 오목대길 81-8",
+          "lat": 35.81273583198496, "lng": 127.15204743360002, "kakaoId": "12146320",
+          "duration": 40,
+          "note": "11:00~18:00, 라스트오더 17:30, 연중무휴. 대안: 교동다원(전통찻집), 라한호텔 하녹당(전망)."
+        },
+        { "type": "move", "mode": "walk", "minutes": 10 },
+        {
+          "type": "stop", "id": "omokdae",
+          "name": "오목대", "desc": "한옥마을 지붕 전경",
+          "address": "전북특별자치도 전주시 완산구 기린대로 55",
+          "lat": 35.8143819050269, "lng": 127.154583362895, "kakaoId": "8458699",
+          "duration": 60, "durationNote": "자만벽화마을 포함",
+          "note": "오목대에서 한옥마을 전경을 보고 육교 건너 벽화마을로."
+        },
+        { "type": "move", "mode": "walk", "minutes": null },
+        {
+          "type": "stop", "id": "jaman",
+          "name": "자만벽화마을", "desc": "육교 건너 벽화마을",
+          "address": "전북특별자치도 전주시 완산구 교동 50-79",
+          "lat": 35.8137981198856, "lng": 127.157184713186, "kakaoId": "26428896",
+          "duration": 0, "durationNote": "오목대 일정에 포함"
+        },
+        { "type": "move", "mode": "walk", "minutes": 20 },
+        { "type": "lodging", "name": "숙소 · 체크인, 휴식", "duration": 60 },
+        { "type": "move", "mode": "walk", "minutes": 10 },
+        {
+          "type": "stop", "id": "jojeomrye",
+          "name": "조점례남문피순대", "desc": "저녁 · 피순대 + 순대국밥, 모주",
+          "address": "전북특별자치도 전주시 완산구 풍남문2길 39",
+          "lat": 35.812624984628115, "lng": 127.14696847356655, "kakaoId": "10186580",
+          "duration": 70,
+          "note": "남부시장 안. 06:00~22:00 (구글 기준). 웨이팅이 잦아 대기 포함 70분. 대안: 양반가(떡갈비·한정식)."
+        },
+        { "type": "move", "mode": "walk", "minutes": 10 },
+        {
+          "type": "stop", "id": "cheongyeonru",
+          "name": "남천교 청연루", "desc": "전주천 위 누각 야경",
+          "address": "전북특별자치도 전주시 완산구 동서학동 940-2",
+          "lat": 35.8106731680088, "lng": 127.15321302353298, "kakaoId": "19711814",
+          "duration": 30
+        },
+        { "type": "move", "mode": "walk", "minutes": 20, "note": "한옥마을 야경 보며 복귀" },
+        { "type": "lodging", "name": "숙소 · 자유시간", "duration": null }
+      ]
+    },
+    {
+      "day": 2,
+      "label": "2일차",
+      "date": "12/26(토)",
+      "start": "11:00",
+      "items": [
+        { "type": "lodging", "name": "숙소 · 체크아웃, 출차", "duration": 20, "note": "아침은 생략." },
+        { "type": "move", "mode": "car", "minutes": 20 },
+        {
+          "type": "stop", "id": "honamgak",
+          "name": "호남각", "desc": "점심 · 불고기·떡갈비·소갈비 비빔밥 정식",
+          "address": "전북특별자치도 전주시 덕진구 시천로 65",
+          "lat": 35.8650241441591, "lng": 127.113666183724, "kakaoId": "8658666",
+          "duration": 70,
+          "note": "토 11:00~21:00 (브레이크 없음, 구글 기준). 주말 점심 15~20분 대기 후기. 넓은 주차장.",
+          "tel": "063-278-8150"
+        },
+        { "type": "move", "mode": "car", "minutes": 20 },
+        {
+          "type": "stop", "id": "museum",
+          "name": "국립전주박물관", "desc": "관람 무료",
+          "address": "전북특별자치도 전주시 완산구 쑥고개로 249",
+          "lat": 35.8012858270163, "lng": 127.089656577339, "kakaoId": "8217828",
+          "duration": 80, "cost": 0,
+          "note": "10:00~18:00 (입장 17:30까지). 무료 주차."
+        },
+        { "type": "move", "mode": "car", "minutes": 40 },
+        {
+          "type": "stop", "id": "dube",
+          "name": "두베카페 + 오성한옥마을", "desc": "선택 · 김천 가는 길",
+          "address": "전북특별자치도 완주군 소양면 송광수만로 472-23",
+          "lat": 35.903810327373286, "lng": 127.24341681491991, "kakaoId": "27356056",
+          "duration": 50, "optional": true,
+          "note": "두베카페 10:00~18:30 (LO 17:55), 연중무휴, 주차 약 60대. 마을 무료 개방. 아원고택은 입장료 1만원(음료 포함)·운영시간 확인."
+        },
+        { "type": "move", "mode": "car", "minutes": 130 },
+        {
+          "type": "stop", "id": "gimcheon",
+          "name": "김천 도착", "desc": "김천시청 기준",
+          "address": "경북 김천시 시청1길 1",
+          "lat": 36.1398881671927, "lng": 128.113624475917, "kakaoId": "8824344",
+          "duration": null
+        }
+      ],
+      "extraLegs": [
+        { "from": "museum", "to": "gimcheon", "mode": "car", "minutes": 140, "label": "두베카페 생략 시 박물관 → 김천 직행" }
+      ]
+    }
+  ]
+}

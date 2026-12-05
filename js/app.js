@@ -1,0 +1,534 @@
+/* Trip route map — Kakao Maps + plain JS, no build step. */
+'use strict';
+
+const DAY_COLORS = { 1: '#1e66f5', 2: '#fe640b' }; // Latte blue / peach
+const ALT_COLOR = '#8c8fa1'; // Latte overlay1
+const TRIP_DATES = { 1: '2026-12-25', 2: '2026-12-26' };
+const MODE_LABEL = { walk: '도보', car: '차량' };
+const MODE_ICON = { walk: '🚶', car: '🚗' };
+
+const $ = (sel) => document.querySelector(sel);
+
+const state = {
+  trip: null,
+  days: [],          // built day models
+  legsByKey: {},     // route data keyed by "from>to" (and ":extra")
+  day: 1,
+  map: null,
+  pins: {},          // stopId -> { overlay, el }
+  lines: {},         // legKey -> { line, hit, leg }
+  selectedLeg: null,
+  selectedStop: null,
+  meOverlay: null,
+  lastShapeTap: 0,
+};
+
+/* ------------------------------------------------------------------ utils */
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') node.className = v;
+    else if (k === 'style') node.style.cssText = v;
+    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat()) {
+    if (c == null || c === false) continue;
+    node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return node;
+}
+
+const toMin = (hhmm) => {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+};
+const fmt = (min) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+const fmtMin = (m) => (m >= 60 ? `${Math.floor(m / 60)}시간 ${Math.round(m % 60)}분` : `${Math.round(m)}분`);
+const fmtDist = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)}km` : `${m}m`);
+
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = el('textarea', { style: 'position:fixed;opacity:0' }, text);
+    document.body.append(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+  }
+  toast('주소를 복사했어요');
+}
+
+const kakaoPlaceUrl = (s) => (s.kakaoId
+  ? `https://place.map.kakao.com/${s.kakaoId}`
+  : `https://map.kakao.com/link/map/${encodeURIComponent(s.name)},${s.lat},${s.lng}`);
+const kakaoToUrl = (s) => `https://map.kakao.com/link/to/${encodeURIComponent(s.name)},${s.lat},${s.lng}`;
+const kakaoLegUrl = (a, b) => `https://map.kakao.com/link/from/${encodeURIComponent(a.name)},${a.lat},${a.lng}/to/${encodeURIComponent(b.name)},${b.lat},${b.lng}`;
+
+/* ------------------------------------------------------------------ model */
+
+/**
+ * Build a renderable timeline for one day.
+ * Mirrors the spreadsheet: each item's start = previous end; moves consume time too.
+ * Legs are formed between consecutive located items (stops and the lodging).
+ */
+function buildDay(day) {
+  const entries = [];
+  const stops = {};
+  let clock = toMin(day.start);
+  let n = 0;
+  let prev = null;          // previous located item: { stop } or { lodging: true }
+  let moves = [];           // move items since prev
+  let moveStart = null;
+
+  const flushLeg = (dest) => {
+    if (!prev) return;
+    const hidden = prev.lodging || dest.lodging;
+    const route = !hidden ? state.legsByKey[`${prev.stop.id}>${dest.stop.id}`] : null;
+    if (!moves.length && !route) return;
+    const minutes = moves.some((m) => m.minutes != null)
+      ? moves.reduce((s, m) => s + (m.minutes || 0), 0) : null;
+    entries.push({
+      kind: 'leg',
+      mode: moves[0]?.mode || route?.mode || 'walk',
+      minutes,
+      start: moveStart,
+      end: moveStart != null && minutes != null ? moveStart + minutes : null,
+      note: moves.map((m) => m.note).filter(Boolean).join(' '),
+      from: prev.stop || null,
+      to: dest.stop || null,
+      route,
+      hidden,
+    });
+  };
+
+  for (const item of day.items) {
+    if (item.type === 'move') {
+      if (!moves.length) moveStart = clock;
+      moves.push(item);
+      clock += item.minutes || 0;
+      continue;
+    }
+    if (item.type === 'activity') {
+      entries.push({ kind: 'activity', item, start: clock, end: clock + item.duration });
+      clock += item.duration;
+      continue;
+    }
+
+    const dest = item.type === 'stop' ? { stop: item } : { lodging: true };
+    flushLeg(dest);
+    if (dest.stop) {
+      n += 1;
+      item.label = `${day.day}-${n}`;
+      item.day = day.day;
+      stops[item.id] = item;
+    }
+    const dur = item.duration;
+    entries.push({
+      kind: item.type,
+      item,
+      start: clock,
+      end: dur ? clock + dur : null,
+    });
+    clock += dur || 0;
+    prev = dest;
+    moves = [];
+    moveStart = null;
+  }
+
+  for (const extra of day.extraLegs || []) {
+    const route = state.legsByKey[`${extra.from}>${extra.to}:extra`];
+    const at = entries.findIndex((e) => e.kind === 'stop' && e.item.id === extra.to);
+    entries.splice(at, 0, {
+      kind: 'leg',
+      alt: true,
+      mode: extra.mode,
+      minutes: extra.minutes,
+      label: extra.label,
+      from: stops[extra.from],
+      to: stops[extra.to],
+      route,
+      hidden: false,
+    });
+  }
+
+  return { ...day, entries, stops, color: DAY_COLORS[day.day] };
+}
+
+function legKey(entry) {
+  return entry.route ? `${entry.route.from}>${entry.route.to}${entry.alt ? ':extra' : ''}` : null;
+}
+
+/** Compare the plan's minutes with the routed estimate. */
+function verdict(entry) {
+  const r = entry.route;
+  if (!r || entry.minutes == null) return null;
+  const est = r.kakaoMinutes ?? r.osmMinutes;
+  const diff = est - entry.minutes;
+  if (diff <= 0) return { cls: 'ok', text: '✓ 계획 시간 안' };
+  if (diff <= 5) return { cls: 'warn', text: `△ ${Math.ceil(diff)}분 빠듯` };
+  return { cls: 'bad', text: `✕ ${Math.ceil(diff)}분 초과 예상` };
+}
+
+function compareLines(entry) {
+  const r = entry.route;
+  if (!r) return [];
+  const lines = [];
+  if (r.mode === 'car') {
+    const wd = '일월화수목금토'[new Date(`${TRIP_DATES[r.day]}T00:00`).getDay()];
+    lines.push(`카카오 예상 ${fmtMin(r.kakaoMinutes)} (${wd} ${r.kakaoDepart} 출발 기준)`);
+    lines.push(`OSM(교통 없음) ${fmtMin(r.osmMinutes)}`);
+  } else {
+    lines.push(`OSM 도보 ${fmtMin(r.osmMinutes)}`);
+  }
+  return lines;
+}
+
+/* --------------------------------------------------------------- list UI */
+
+function renderTabs() {
+  const tabs = $('#tabs');
+  tabs.replaceChildren(...state.days.map((d) => el('button', {
+    class: 'tab',
+    role: 'tab',
+    style: `--tab-c:${d.color}`,
+    'aria-selected': String(d.day === state.day),
+    onclick: () => selectDay(d.day),
+  }, `${d.label} · ${d.date}`)));
+}
+
+function renderList() {
+  const day = state.days.find((d) => d.day === state.day);
+  document.documentElement.style.setProperty('--day', day.color);
+  const list = $('#list');
+  list.replaceChildren(...day.entries.map(renderEntry), renderFootnote());
+  list.scrollTop = 0;
+}
+
+function renderEntry(e) {
+  if (e.kind === 'stop') return renderStop(e);
+  if (e.kind === 'leg') return renderLeg(e);
+  if (e.kind === 'lodging') {
+    return el('div', { class: 'row lodging' },
+      el('span', {}, '🏨'),
+      el('span', { class: 'grow' }, e.item.name),
+      el('span', { class: 'time' }, e.end ? `${fmt(e.start)}–${fmt(e.end)}` : fmt(e.start)));
+  }
+  if (e.kind === 'activity') {
+    return el('div', { class: 'row activity' },
+      el('span', {}, '👣'),
+      el('span', { class: 'grow' }, e.item.name, e.item.note ? el('div', { class: 'note' }, e.item.note) : null),
+      el('span', { class: 'time' }, `${fmt(e.start)}–${fmt(e.end)}`));
+  }
+  return null;
+}
+
+function renderStop(e) {
+  const s = e.item;
+  let time = fmt(e.start);
+  if (e.end) time += `–${fmt(e.end)}`;
+  if (s.durationNote) time = s.duration ? `${time}` : s.durationNote;
+
+  return el('article', { class: 'card', id: `stop-${s.id}` },
+    el('div', { class: 'card-head', onclick: () => selectStop(s.id, { pan: true }) },
+      el('span', { class: `badge${s.optional ? ' optional' : ''}` }, s.label),
+      el('span', { class: 'card-title' }, s.name, s.optional ? el('span', { class: 'chip' }, '선택') : null),
+      el('span', { class: 'time' }, time)),
+    s.desc ? el('p', { class: 'desc' }, s.desc,
+      s.duration && s.durationNote ? el('span', { class: 'chip' }, s.durationNote) : null,
+      s.cost != null ? el('span', { class: 'chip' }, s.cost ? `2인 ${s.cost.toLocaleString()}원` : '무료') : null) : null,
+    el('p', { class: 'addr' }, s.address),
+    s.note ? el('p', { class: 'note' }, s.note) : null,
+    el('div', { class: 'actions' },
+      el('button', { class: 'btn primary', onclick: () => copyText(s.address) }, '📋 주소 복사'),
+      el('a', { class: 'btn', href: kakaoToUrl(s), target: '_blank', rel: 'noopener' }, '🧭 길찾기'),
+      el('a', { class: 'btn', href: kakaoPlaceUrl(s), target: '_blank', rel: 'noopener' }, '카카오맵'),
+      s.tel ? el('a', { class: 'btn', href: `tel:${s.tel}` }, '📞 전화') : null));
+}
+
+function renderLeg(e) {
+  const key = legKey(e);
+  const r = e.route;
+  const v = verdict(e);
+
+  let main;
+  if (e.alt) main = e.label;
+  else if (e.hidden) main = `${MODE_LABEL[e.mode]} ${e.minutes}분`;
+  else if (e.minutes == null) main = `${MODE_LABEL[e.mode]} 이동 (일정에 포함)`;
+  else main = `${MODE_LABEL[e.mode]} ${e.minutes}분`;
+  if (r) main += ` · ${fmtDist(r.distanceM)}`;
+
+  const timeText = e.start != null && e.end != null ? `${fmt(e.start)}–${fmt(e.end)}` : null;
+
+  return el('div', {
+    class: `leg${key ? ' routed' : ''}${e.alt ? ' alt' : ''}`,
+    id: key ? `leg-${key}` : null,
+    onclick: key ? () => selectLeg(key, { pan: true }) : null,
+  },
+  el('span', { class: 'icon' }, MODE_ICON[e.mode]),
+  el('div', { class: 'body' },
+    el('div', { class: 'main' }, main, e.alt && e.minutes ? ` · 계획 ${fmtMin(e.minutes)}` : null),
+    e.hidden ? el('div', { class: 'cmp muted' }, '숙소 구간 · 지도 비공개') : null,
+    r ? el('div', { class: 'cmp' },
+      compareLines(e).join(' · '),
+      v ? [' ', el('span', { class: `verdict ${v.cls}` }, v.text)] : null) : null,
+    e.note ? el('div', { class: 'cmp muted' }, e.note) : null),
+  timeText ? el('span', { class: 'time' }, timeText) : null,
+  key ? el('span', { class: 'more' }, '›') : null);
+}
+
+function renderFootnote() {
+  return el('div', { class: 'footnote' },
+    el('p', {}, '시간: 엑셀 계획값(10분 단위 올림). 도보는 OpenStreetMap 도보 경로, 차량은 카카오모빌리티 미래 길찾기(해당 날짜·시각 출발 예측)와 OSM(교통 없는 상태)으로 1회 검증했어요.'),
+    el('p', {}, '구간(선)이나 리스트의 이동 줄을 누르면 경로가 강조돼요. 숙소와 숙소를 오가는 구간은 공개하지 않아요.'));
+}
+
+/* ---------------------------------------------------------------- map UI */
+
+function initMap() {
+  const container = $('#map');
+  state.map = new kakao.maps.Map(container, {
+    center: new kakao.maps.LatLng(35.8145, 127.151),
+    level: 5,
+  });
+  kakao.maps.event.addListener(state.map, 'click', () => {
+    // A tap on a polyline also bubbles to the map; ignore that echo.
+    if (Date.now() - state.lastShapeTap < 400) return;
+    clearSelection();
+  });
+
+  for (const day of state.days) {
+    for (const e of day.entries) {
+      if (e.kind === 'stop') addPin(e.item, day);
+      if (e.kind === 'leg' && e.route) addLine(e, day);
+    }
+  }
+  showDayOnMap();
+}
+
+function addPin(stop, day) {
+  const pinEl = el('button', {
+    class: `pin${stop.optional ? ' optional' : ''}`,
+    style: `--c:${day.color}`,
+    'aria-label': `${stop.label} ${stop.name}`,
+  }, stop.label);
+  const wrap = el('div', { class: 'pin-wrap' }, pinEl, el('span', { class: 'pin-name' }, stop.name.split(' + ')[0]));
+  pinEl.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    selectStop(stop.id, { scroll: true });
+  });
+  const overlay = new kakao.maps.CustomOverlay({
+    position: new kakao.maps.LatLng(stop.lat, stop.lng),
+    content: wrap,
+    yAnchor: 0.5,
+    zIndex: 3,
+    clickable: true,
+  });
+  state.pins[stop.id] = { overlay, el: pinEl, day: day.day, stop };
+}
+
+function lineStyle(e, day, selected, dimmed) {
+  const color = e.alt ? ALT_COLOR : day.color;
+  let style = e.mode === 'walk' ? 'shortdot' : 'solid';
+  if (e.alt || e.route.optional) style = 'shortdash';
+  return {
+    strokeColor: color,
+    strokeWeight: selected ? 7 : (e.mode === 'walk' ? 4 : 5),
+    strokeOpacity: selected ? 0.95 : (dimmed ? 0.25 : 0.6),
+    strokeStyle: style,
+  };
+}
+
+function addLine(e, day) {
+  const key = legKey(e);
+  const path = e.route.path.map(([lat, lng]) => new kakao.maps.LatLng(lat, lng));
+  const line = new kakao.maps.Polyline({ path, ...lineStyle(e, day, false, false), zIndex: 1 });
+  // Wide transparent twin so thin lines are easy to tap on a phone.
+  const hit = new kakao.maps.Polyline({
+    path, strokeColor: '#000000', strokeOpacity: 0.01, strokeWeight: 26, zIndex: 2,
+  });
+  const onTap = () => {
+    state.lastShapeTap = Date.now();
+    selectLeg(key, { scroll: true });
+  };
+  kakao.maps.event.addListener(hit, 'click', onTap);
+  kakao.maps.event.addListener(line, 'click', onTap);
+  state.lines[key] = { line, hit, entry: e, day };
+}
+
+function showDayOnMap() {
+  if (!state.map) return;
+  for (const p of Object.values(state.pins)) p.overlay.setMap(p.day === state.day ? state.map : null);
+  for (const l of Object.values(state.lines)) {
+    const on = l.day.day === state.day ? state.map : null;
+    l.line.setMap(on);
+    l.hit.setMap(on);
+  }
+  fitDay();
+}
+
+function fitDay() {
+  if (!state.map) return;
+  const day = state.days.find((d) => d.day === state.day);
+  const bounds = new kakao.maps.LatLngBounds();
+  for (const s of Object.values(day.stops)) bounds.extend(new kakao.maps.LatLng(s.lat, s.lng));
+  state.map.setBounds(bounds, 48, 40, 48, 40);
+}
+
+function restyleLines() {
+  for (const [key, l] of Object.entries(state.lines)) {
+    const sel = key === state.selectedLeg;
+    const dim = state.selectedLeg != null && !sel;
+    l.line.setOptions(lineStyle(l.entry, l.day, sel, dim));
+    l.line.setZIndex(sel ? 4 : 1);
+  }
+}
+
+/* ------------------------------------------------------------- selection */
+
+function clearSelection() {
+  state.selectedLeg = null;
+  state.selectedStop = null;
+  document.querySelectorAll('.card.active, .leg.active').forEach((n) => n.classList.remove('active'));
+  Object.values(state.pins).forEach((p) => p.el.classList.remove('active'));
+  $('#legCard').hidden = true;
+  if (state.map) restyleLines();
+}
+
+function selectDay(dayNum) {
+  state.day = dayNum;
+  clearSelection();
+  renderTabs();
+  renderList();
+  showDayOnMap();
+}
+
+function selectStop(id, { pan = false, scroll = false } = {}) {
+  clearSelection();
+  state.selectedStop = id;
+  const card = document.getElementById(`stop-${id}`);
+  card?.classList.add('active');
+  if (scroll) card?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const pin = state.pins[id];
+  if (pin) {
+    pin.el.classList.add('active');
+    if (pan && state.map) state.map.panTo(pin.overlay.getPosition());
+  }
+}
+
+function selectLeg(key, { pan = false, scroll = false } = {}) {
+  clearSelection();
+  state.selectedLeg = key;
+  const row = document.getElementById(`leg-${key}`);
+  row?.classList.add('active');
+  if (scroll) row?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const l = state.lines[key];
+  if (!l) return;
+  restyleLines();
+  showLegCard(l.entry);
+  if (pan && state.map) {
+    const b = new kakao.maps.LatLngBounds();
+    l.line.getPath().forEach((p) => b.extend(p));
+    state.map.setBounds(b, 60, 60, 150, 60);
+  }
+}
+
+function showLegCard(e) {
+  const card = $('#legCard');
+  const v = verdict(e);
+  const title = `${e.from.label} ${e.from.name} → ${e.to.label} ${e.to.name}`;
+  card.replaceChildren(
+    el('button', { class: 'close', 'aria-label': '닫기', onclick: clearSelection }, '×'),
+    el('h3', {}, title),
+    el('div', { class: 'cmp' },
+      `${MODE_ICON[e.mode]} ${MODE_LABEL[e.mode]} · ${fmtDist(e.route.distanceM)}`,
+      e.minutes != null ? ` · 계획 ${fmtMin(e.minutes)}` : ' · 일정에 포함된 이동'),
+    el('div', { class: 'cmp muted' }, compareLines(e).join(' · ')),
+    v ? el('div', { class: `verdict ${v.cls}` }, v.text) : null,
+    el('div', { class: 'actions' },
+      el('a', { class: 'btn primary', href: kakaoLegUrl(e.from, e.to), target: '_blank', rel: 'noopener' }, '🧭 카카오맵 길찾기')),
+  );
+  card.hidden = false;
+}
+
+/* --------------------------------------------------------------- tools */
+
+function locateMe() {
+  if (!navigator.geolocation) return toast('위치 기능을 쓸 수 없어요');
+  navigator.geolocation.getCurrentPosition((pos) => {
+    const p = new kakao.maps.LatLng(pos.coords.latitude, pos.coords.longitude);
+    if (!state.meOverlay) {
+      state.meOverlay = new kakao.maps.CustomOverlay({ content: el('div', { class: 'me-dot' }), zIndex: 5 });
+    }
+    state.meOverlay.setPosition(p);
+    state.meOverlay.setMap(state.map);
+    state.map.panTo(p);
+  }, () => toast('위치를 가져오지 못했어요'), { enableHighAccuracy: true, timeout: 10000 });
+}
+
+function toggleExpand() {
+  $('#mapWrap').classList.toggle('expanded');
+  setTimeout(() => state.map?.relayout(), 220);
+}
+
+/* ------------------------------------------------------------------ boot */
+
+function defaultDay() {
+  const today = new Date();
+  const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const hit = Object.entries(TRIP_DATES).find(([, d]) => d === iso);
+  return hit ? Number(hit[0]) : 1;
+}
+
+function showMapError(msg) {
+  const box = $('#mapError');
+  box.textContent = msg;
+  box.hidden = false;
+}
+
+async function main() {
+  const [trip, routes] = await Promise.all([
+    fetch('data/trip.json').then((r) => r.json()),
+    fetch('data/routes.json').then((r) => r.json()),
+  ]);
+  state.trip = trip;
+  for (const leg of routes.legs) {
+    state.legsByKey[`${leg.from}>${leg.to}${leg.extra ? ':extra' : ''}`] = leg;
+  }
+  state.days = trip.days.map(buildDay);
+  state.day = defaultDay();
+
+  $('#title').textContent = trip.title;
+  $('#subtitle').textContent = trip.subtitle;
+  document.title = trip.title;
+
+  renderTabs();
+  renderList();
+
+  $('#btnLocate').addEventListener('click', locateMe);
+  $('#btnFit').addEventListener('click', () => { clearSelection(); fitDay(); });
+  $('#btnExpand').addEventListener('click', toggleExpand);
+
+  if (window.kakao?.maps) {
+    kakao.maps.load(initMap);
+  } else {
+    showMapError('지도를 불러오지 못했어요. 네트워크 상태 또는 카카오 지도 도메인 등록을 확인해 주세요. 아래 리스트는 그대로 쓸 수 있어요.');
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  showMapError('데이터를 불러오지 못했어요.');
+});
