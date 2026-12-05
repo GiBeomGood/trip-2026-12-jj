@@ -559,8 +559,7 @@ function locateMe() {
 }
 
 function toggleExpand() {
-  const expanded = $('#mapWrap').classList.toggle('expanded');
-  $('#btnExpand').textContent = expanded ? '↕ 지도 작게' : '↕ 지도 크게';
+  $('#mapWrap').classList.toggle('expanded');
   setTimeout(() => state.map?.relayout(), 220);
 }
 
@@ -608,6 +607,14 @@ async function main() {
   // in the list and slides over the map pans it. Keep touches that begin
   // outside the map from reaching document-level listeners (scrolling is
   // unaffected: stopPropagation doesn't cancel the default action).
+  // iOS Safari ignores touch-action for pinch on some versions; its proprietary
+  // gesture events are the reliable way to stop page zoom outside the map.
+  for (const type of ['gesturestart', 'gesturechange']) {
+    document.addEventListener(type, (ev) => {
+      if (!ev.target.closest?.('#map')) ev.preventDefault();
+    }, { passive: false });
+  }
+
   for (const zone of ['.topbar', '#tabs', '#list']) {
     for (const type of ['touchstart', 'touchmove', 'touchend']) {
       $(zone).addEventListener(type, (ev) => ev.stopPropagation(), { passive: true });

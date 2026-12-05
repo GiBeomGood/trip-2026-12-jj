@@ -19,7 +19,7 @@ html, body {
   font-size: 15px;
   line-height: 1.45;
   -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation; /* no double-tap page zoom; pinch zoom still works */
+  touch-action: pan-x pan-y; /* scroll only: no pinch or double-tap zoom on the page */
 }
 
 body {
@@ -54,7 +54,7 @@ button { font: inherit; color: inherit; }
 /* Absolute fill: works whether the wrapper height comes from --map-h (mobile)
    or from grid stretching (desktop). z-index 0 keeps Kakao's internal layers
    in their own stacking context, below the tool buttons and leg card. */
-#map { position: absolute; inset: 0; z-index: 0; background: var(--mantle); }
+#map { position: absolute; inset: 0; z-index: 0; background: var(--mantle); touch-action: none; /* Kakao handles pan/pinch */ }
 
 .map-tools {
   position: absolute;
@@ -67,6 +67,9 @@ button { font: inherit; color: inherit; }
   gap: 6px;
 }
 .tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   height: 32px;
   padding: 0 10px;
   border-radius: 10px;
@@ -80,6 +83,10 @@ button { font: inherit; color: inherit; }
   cursor: pointer;
 }
 .tool:active { background: var(--crust); }
+.ico { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.ico .fill { fill: currentColor; stroke: none; }
+.map-wrap .when-expanded, .map-wrap.expanded .when-collapsed { display: none; }
+.map-wrap.expanded .when-expanded { display: inline; }
 
 .map-error {
   position: absolute;
