@@ -12,7 +12,9 @@
 
 ```
 docs/                  GitHub Pages로 배포되는 사이트 (빌드 없음, Node 불필요)
-  index.html, css/, js/
+  index.html, js/
+  css/latte.css        Catppuccin Latte 팔레트 (색상 단일 정의, JS도 여기서 읽음)
+  css/style.css        레이아웃·컴포넌트 스타일
   data/trip.json       일정 원본: 날짜, 장소, 주소, 좌표, 소요시간
   data/routes.json     경로선과 검증 시간 (스크립트로 생성)
 plan/itinerary.xlsx    숙소 정보를 뺀 엑셀 계획

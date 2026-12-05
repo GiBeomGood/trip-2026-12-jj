@@ -1,9 +1,9 @@
 /* Trip route map — Kakao Maps + plain JS, no build step. */
 'use strict';
 
-// Catppuccin Latte accents, cycled per day (blue, peach, green, mauve, teal, red, yellow, pink).
-const DAY_PALETTE = ['#1e66f5', '#fe640b', '#40a02b', '#8839ef', '#179299', '#d20f39', '#df8e1d', '#ea76cb'];
-const ALT_COLOR = '#8c8fa1'; // Latte overlay1
+// Colors come from css/latte.css (single source of truth); Kakao shapes need concrete values.
+const latte = (name) => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
+const DAY_ACCENTS = ['blue', 'peach', 'green', 'mauve', 'teal', 'red', 'yellow', 'pink']; // cycled per day
 const WEEKDAYS = '일월화수목금토';
 const MODE_LABEL = { walk: '도보', car: '차량' };
 const MODE_ICON = { walk: '🚶', car: '🚗' };
@@ -173,7 +173,7 @@ function buildDay(day) {
     stops,
     label: `${day.day}일차`,
     dateLabel: fmtDate(day.date),
-    color: DAY_PALETTE[(day.day - 1) % DAY_PALETTE.length],
+    color: latte(DAY_ACCENTS[(day.day - 1) % DAY_ACCENTS.length]),
   };
 }
 
@@ -248,17 +248,17 @@ function renderStop(e) {
   const time = !s.duration && s.durationNote ? ''
     : e.end ? `${fmt(e.start)}–${fmt(e.end)}` : fmt(e.start);
 
-  return el('article', { class: 'card', id: `stop-${s.id}` },
+  return el('div', { class: 'card', id: `stop-${s.id}` },
     el('div', { class: 'card-head', onclick: () => selectStop(s.id, { pan: true }) },
       el('span', { class: `badge${s.optional ? ' optional' : ''}` }, s.label),
       el('span', { class: 'card-title' }, s.name, s.optional ? el('span', { class: 'chip' }, '선택') : null),
       el('span', { class: 'time' }, time),
       el('span', { class: 'more' })),
-    s.desc ? el('p', { class: 'desc' }, s.desc,
+    s.desc ? el('div', { class: 'desc' }, s.desc,
       s.durationNote ? el('span', { class: 'chip' }, s.durationNote) : null,
       s.cost != null ? el('span', { class: 'chip' }, s.cost ? `2인 ${s.cost.toLocaleString()}원` : '무료') : null) : null,
-    el('p', { class: 'addr' }, s.address),
-    s.note ? el('p', { class: 'note' }, s.note) : null,
+    el('div', { class: 'addr' }, s.address),
+    s.note ? el('div', { class: 'note' }, s.note) : null,
     el('div', { class: 'actions' },
       el('button', { class: 'btn primary', onclick: () => copyText(s.address) }, '📋 주소 복사'),
       el('a', { class: 'btn', href: kakaoToUrl(s), target: '_blank', rel: 'noopener', onclick: (ev) => navigateFromHere(ev, s) }, '🧭 길찾기'),
@@ -299,9 +299,9 @@ function renderLeg(e) {
 
 function renderFootnote() {
   return el('div', { class: 'footnote' },
-    el('p', {}, '이동 시간: 도보는 OpenStreetMap 도보 경로, 차량은 카카오모빌리티 미래 길찾기(해당 날짜·시각 출발 예측) 결과를 10분 단위로 올림한 값이에요.'),
-    el('p', {}, '구간(선)이나 리스트의 이동 줄을 누르면 경로가 강조돼요. 🧭 길찾기는 현재 위치에서 출발하도록 카카오맵을 열어요.'),
-    el('p', {}, '숙소와 숙소를 오가는 구간은 공개하지 않아요.'));
+    el('div', {}, '이동 시간: 도보는 OpenStreetMap 도보 경로, 차량은 카카오모빌리티 미래 길찾기(해당 날짜·시각 출발 예측) 결과를 10분 단위로 올림한 값이에요.'),
+    el('div', {}, '구간(선)이나 리스트의 이동 줄을 누르면 경로가 강조돼요. 🧭 길찾기는 현재 위치에서 출발하도록 카카오맵을 열어요.'),
+    el('div', {}, '숙소와 숙소를 오가는 구간은 공개하지 않아요.'));
 }
 
 /* ---------------------------------------------------------------- map UI */
@@ -349,7 +349,7 @@ function addPin(stop, day) {
 }
 
 function lineStyle(e, day, selected, dimmed) {
-  const color = e.alt ? ALT_COLOR : day.color;
+  const color = e.alt ? latte('overlay1') : day.color;
   let style = e.mode === 'walk' ? 'shortdot' : 'solid';
   if (e.alt || e.route.optional) style = 'shortdash';
   return {
@@ -366,7 +366,7 @@ function addLine(e, day) {
   const line = new kakao.maps.Polyline({ path, ...lineStyle(e, day, false, false), zIndex: 1 });
   // Wide transparent twin so thin lines are easy to tap on a phone.
   const hit = new kakao.maps.Polyline({
-    path, strokeColor: '#000000', strokeOpacity: 0.01, strokeWeight: 26, zIndex: 2,
+    path, strokeColor: latte('text'), strokeOpacity: 0.01, strokeWeight: 26, zIndex: 2,
   });
   const onTap = () => {
     state.lastShapeTap = Date.now();
@@ -566,7 +566,7 @@ async function main() {
   if (window.kakao?.maps) {
     kakao.maps.load(initMap);
   } else {
-    showMapError('지도를 불러오지 못했어요. 네트워크 상태 또는 카카오 지도 도메인 등록을 확인해 주세요. 아래 리스트는 그대로 쓸 수 있어요.');
+    showMapError('지도를 불러오지 못했어요. 네트워크 상태 또는 카카오 지도 도메인 등록을 확인해 주세요. 일정 리스트는 그대로 쓸 수 있어요.');
   }
 }
 

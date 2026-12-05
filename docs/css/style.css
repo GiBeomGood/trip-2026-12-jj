@@ -1,32 +1,5 @@
-/* Catppuccin Latte */
+/* App tokens (palette lives in latte.css) */
 :root {
-  --rosewater: #dc8a78;
-  --flamingo: #dd7878;
-  --pink: #ea76cb;
-  --mauve: #8839ef;
-  --red: #d20f39;
-  --maroon: #e64553;
-  --peach: #fe640b;
-  --yellow: #df8e1d;
-  --green: #40a02b;
-  --teal: #179299;
-  --sky: #04a5e5;
-  --sapphire: #209fb5;
-  --blue: #1e66f5;
-  --lavender: #7287fd;
-  --text: #4c4f69;
-  --subtext1: #5c5f77;
-  --subtext0: #6c6f85;
-  --overlay2: #7c7f93;
-  --overlay1: #8c8fa1;
-  --overlay0: #9ca0b0;
-  --surface2: #acb0be;
-  --surface1: #bcc0cc;
-  --surface0: #ccd0da;
-  --base: #eff1f5;
-  --mantle: #e6e9ef;
-  --crust: #dce0e8;
-
   --day: var(--blue);
   --radius: 14px;
   --map-h: 46dvh;
@@ -64,7 +37,7 @@ button { font: inherit; color: inherit; }
   border-bottom: 1px solid var(--crust);
 }
 .topbar h1 { margin: 0; font-size: 17px; }
-.topbar p { margin: 0; font-size: 12px; }
+#subtitle { font-size: 12px; }
 
 /* ---------- map ---------- */
 .map-wrap {
@@ -92,7 +65,7 @@ button { font: inherit; color: inherit; }
   border-radius: 10px;
   border: 1px solid var(--surface0);
   background: var(--base);
-  box-shadow: 0 1px 4px rgb(76 79 105 / .18);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--text) 18%, transparent);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
@@ -126,7 +99,7 @@ button { font: inherit; color: inherit; }
   font-size: 12px;
   font-weight: 700;
   letter-spacing: -.2px;
-  box-shadow: 0 1px 4px rgb(76 79 105 / .35);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--text) 35%, transparent);
   cursor: pointer;
   transform: translateY(-2px);
   transition: transform .15s ease;
@@ -152,7 +125,7 @@ button { font: inherit; color: inherit; }
   border-radius: 50%;
   background: var(--sapphire);
   border: 3px solid var(--base);
-  box-shadow: 0 0 0 6px rgb(32 159 181 / .25);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--sapphire) 25%, transparent);
 }
 
 /* leg info card floating on the map */
@@ -166,7 +139,7 @@ button { font: inherit; color: inherit; }
   border-radius: var(--radius);
   background: var(--base);
   border: 1px solid var(--surface0);
-  box-shadow: 0 4px 16px rgb(76 79 105 / .22);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--text) 22%, transparent);
 }
 .leg-card .close {
   position: absolute;
@@ -345,7 +318,7 @@ button { font: inherit; color: inherit; }
   font-size: 11.5px;
   color: var(--subtext0);
 }
-.footnote p { margin: 0 0 6px; }
+.footnote > div { margin: 0 0 6px; }
 
 /* ---------- toast ---------- */
 .toast {
