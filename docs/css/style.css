@@ -48,7 +48,10 @@ button { font: inherit; color: inherit; }
   border-bottom: 1px solid var(--crust);
 }
 .map-wrap.expanded { --map-h: 74dvh; }
-#map { width: 100%; height: 100%; background: var(--mantle); }
+/* Absolute fill: works whether the wrapper height comes from --map-h (mobile)
+   or from grid stretching (desktop). z-index 0 keeps Kakao's internal layers
+   in their own stacking context, below the tool buttons and leg card. */
+#map { position: absolute; inset: 0; z-index: 0; background: var(--mantle); }
 
 .map-tools {
   position: absolute;

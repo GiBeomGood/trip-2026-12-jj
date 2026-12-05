@@ -325,6 +325,19 @@ function initMap() {
     }
   }
   showDayOnMap();
+
+  // Kakao caches the container size at creation and never re-reads it, so the
+  // map stays blank or clipped after layout changes (desktop grid, expand,
+  // rotation). Relayout and refit whenever the container is resized.
+  let lastSize = '';
+  new ResizeObserver(([entry]) => {
+    const { width, height } = entry.contentRect;
+    const size = `${Math.round(width)}x${Math.round(height)}`;
+    if (size === lastSize || !width || !height) return;
+    lastSize = size;
+    state.map.relayout();
+    if (!state.selectedLeg) fitDay();
+  }).observe(container);
 }
 
 function addPin(stop, day) {
@@ -564,7 +577,20 @@ async function main() {
   $('#btnExpand').addEventListener('click', toggleExpand);
 
   if (window.kakao?.maps) {
-    kakao.maps.load(initMap);
+    // kakao.maps.load fetches the main map script asynchronously; if it never
+    // arrives (blocked or offline) nothing errors, so surface it on screen.
+    const loadTimer = setTimeout(() => {
+      showMapError('지도 스크립트를 불러오지 못했어요. 새로고침하거나 콘텐츠 차단 설정을 확인해 주세요. 일정 리스트는 그대로 쓸 수 있어요.');
+    }, 10000);
+    kakao.maps.load(() => {
+      clearTimeout(loadTimer);
+      try {
+        initMap();
+      } catch (err) {
+        console.error(err);
+        showMapError(`지도를 그리는 중 오류가 났어요: ${err.message}`);
+      }
+    });
   } else {
     showMapError('지도를 불러오지 못했어요. 네트워크 상태 또는 카카오 지도 도메인 등록을 확인해 주세요. 일정 리스트는 그대로 쓸 수 있어요.');
   }
