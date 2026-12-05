@@ -270,9 +270,9 @@ function renderStop(e) {
     s.note ? el('div', { class: 'note' }, s.note) : null,
     el('div', { class: 'actions' },
       el('button', { class: 'btn primary', onclick: () => copyText(s.address) }, '📋 주소 복사'),
-      navButton(s),
       el('a', { class: 'btn', href: kakaoPlaceUrl(s), target: '_blank', rel: 'noopener' }, '카카오맵'),
-      s.tel ? el('a', { class: 'btn', href: `tel:${s.tel}` }, '📞 전화') : null));
+      // Last on purpose: its label width varies by app, and nothing follows it.
+      navButton(s)));
 }
 
 function renderLeg(e) {
@@ -320,6 +320,7 @@ function initMap() {
   state.map = new kakao.maps.Map(container, {
     center: new kakao.maps.LatLng(35.8145, 127.151),
     level: 5,
+    disableDoubleClickZoom: true, // double-tap zoom felt accidental on phones; pinch still works
   });
   kakao.maps.event.addListener(state.map, 'click', () => {
     // A tap on a polyline also bubbles to the map; ignore that echo.
@@ -503,15 +504,9 @@ const NAV_LABELS = { tmap: '🧭 티맵 길찾기', kakao: '🧭 카카오맵 �
 
 /** Directions button: TMAP for car arrivals on phones, Kakao otherwise. */
 function navButton(s) {
-  const app = usesTmap(s) ? 'tmap' : 'kakao';
-  // Every label is stacked in one grid cell (others invisible) so the button
-  // is as wide as the longest label and the buttons after it line up.
-  const label = el('span', { class: 'label-stack' },
-    Object.entries(NAV_LABELS).map(([k, text]) =>
-      el('span', { class: k === app ? null : 'ghost', 'aria-hidden': k === app ? null : 'true' }, text)));
-  return app === 'tmap'
-    ? el('a', { class: 'btn nav', href: tmapToUrl(s), onclick: (ev) => openTmap(ev, s) }, label)
-    : el('a', { class: 'btn nav', href: kakaoToUrl(s), target: '_blank', rel: 'noopener', onclick: (ev) => navigateFromHere(ev, s) }, label);
+  return usesTmap(s)
+    ? el('a', { class: 'btn', href: tmapToUrl(s), onclick: (ev) => openTmap(ev, s) }, NAV_LABELS.tmap)
+    : el('a', { class: 'btn', href: kakaoToUrl(s), target: '_blank', rel: 'noopener', onclick: (ev) => navigateFromHere(ev, s) }, NAV_LABELS.kakao);
 }
 
 /** Open TMAP; if the app doesn't take over (not installed), fall back to Kakao. */
@@ -564,7 +559,8 @@ function locateMe() {
 }
 
 function toggleExpand() {
-  $('#mapWrap').classList.toggle('expanded');
+  const expanded = $('#mapWrap').classList.toggle('expanded');
+  $('#btnExpand').textContent = expanded ? '↕ 지도 작게' : '↕ 지도 크게';
   setTimeout(() => state.map?.relayout(), 220);
 }
 
@@ -588,8 +584,8 @@ function showMapError(msg) {
 
 async function main() {
   const [trip, routes] = await Promise.all([
-    fetch('data/trip.json').then((r) => r.json()),
-    fetch('data/routes.json').then((r) => r.json()),
+    fetch('data/trip.json', { cache: 'no-cache' }).then((r) => r.json()),
+    fetch('data/routes.json', { cache: 'no-cache' }).then((r) => r.json()),
   ]);
   state.trip = trip;
   for (const leg of routes.legs) {

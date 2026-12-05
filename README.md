@@ -21,6 +21,7 @@ plan/itinerary.xlsx    숙소 정보를 뺀 엑셀 계획
 scripts/
   build_routes.py      경로 계산 (도보: OSM, 차량: 카카오모빌리티 미래 길찾기)
   kakao_search.py      카카오 장소 검색으로 좌표 찾기
+  stamp_assets.py      index.html의 CSS/JS 주소에 버전(?v=해시) 붙이기 (폰 캐시 회피)
 private/               (gitignore) 로컬 전용
   rest_key             카카오 REST API 키
   js_key               카카오 JavaScript 키 (사이트에는 index.html에 직접 들어감)
@@ -39,6 +40,7 @@ uv run python scripts/kakao_search.py "장소 이름"     # 좌표 찾기 → tr
 uv run python scripts/build_routes.py                 # 경로·검증 시간 재생성
 uv run python scripts/build_routes.py --apply         # 이동 시간을 검증값(10분 올림)으로 갱신 후 재생성
 uv run python private/sanitize_xlsx.py                # 엑셀 공개본 갱신
+uv run python scripts/stamp_assets.py                 # CSS/JS 수정 후 커밋 전에 실행
 uv run python -m http.server 8000 -d docs             # http://localhost:8000 미리보기
 ```
 
@@ -46,7 +48,7 @@ uv run python -m http.server 8000 -d docs             # http://localhost:8000 �
 
 - `days[]`: `day`(일차 번호), `date`(YYYY-MM-DD), `start`(HH:MM), `items[]`, 선택 `extraLegs[]`
 - `items[]`의 `type`
-  - `stop`: 지도에 번호로 표시되는 장소 (`id`, `name`, `address`, `lat`, `lng`, `duration`, 선택 `kakaoId`, `note`, `tel`, `cost`, `optional`)
+  - `stop`: 지도에 번호로 표시되는 장소 (`id`, `name`, `address`, `lat`, `lng`, `duration`, 선택 `kakaoId`, `note`, `cost`, `optional`)
   - `lodging`: 숙소. 위치 없이 시간만 표시, 인접 구간은 비공개
   - `move`: 이동 (`mode`: `walk`|`car`, `minutes`; `null`이면 앞 일정에 포함된 이동)
 - 일차 탭, 날짜·요일 표시, 일차별 색상(Catppuccin Latte)은 자동 생성

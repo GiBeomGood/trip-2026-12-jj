@@ -19,6 +19,7 @@ html, body {
   font-size: 15px;
   line-height: 1.45;
   -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation; /* no double-tap page zoom; pinch zoom still works */
 }
 
 body {
@@ -62,17 +63,20 @@ button { font: inherit; color: inherit; }
   z-index: 5;
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
   gap: 6px;
 }
 .tool {
-  width: 38px;
-  height: 38px;
+  height: 32px;
+  padding: 0 10px;
   border-radius: 10px;
   border: 1px solid var(--surface0);
   background: var(--base);
   box-shadow: 0 1px 4px color-mix(in srgb, var(--text) 18%, transparent);
-  font-size: 18px;
+  font-size: 12px;
+  font-weight: 600;
   line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
 }
 .tool:active { background: var(--crust); }
@@ -276,10 +280,6 @@ button { font: inherit; color: inherit; }
 }
 .btn:active { background: var(--crust); }
 .btn.primary { background: var(--day); border-color: var(--day); color: var(--base); }
-.btn.nav { justify-content: center; }
-.label-stack { display: inline-grid; justify-items: center; }
-.label-stack > * { grid-area: 1 / 1; white-space: nowrap; }
-.label-stack > .ghost { visibility: hidden; }
 
 /* plain timeline rows: lodging */
 .row {
