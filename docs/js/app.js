@@ -604,6 +604,16 @@ async function main() {
   renderTabs();
   renderList();
 
+  // Kakao listens for touchmove on the whole document, so a drag that starts
+  // in the list and slides over the map pans it. Keep touches that begin
+  // outside the map from reaching document-level listeners (scrolling is
+  // unaffected: stopPropagation doesn't cancel the default action).
+  for (const zone of ['.topbar', '#tabs', '#list']) {
+    for (const type of ['touchstart', 'touchmove', 'touchend']) {
+      $(zone).addEventListener(type, (ev) => ev.stopPropagation(), { passive: true });
+    }
+  }
+
   $('#btnLocate').addEventListener('click', locateMe);
   $('#btnFit').addEventListener('click', () => { clearSelection(); fitDay(); });
   $('#btnExpand').addEventListener('click', toggleExpand);
