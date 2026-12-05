@@ -6,6 +6,8 @@
 }
 
 * { box-sizing: border-box; }
+/* Author `display` rules (e.g. .map-error's grid) beat the UA's [hidden] style. */
+[hidden] { display: none !important; }
 
 html, body {
   margin: 0;
