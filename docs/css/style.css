@@ -248,7 +248,24 @@ button { font: inherit; color: inherit; }
 }
 .badge.optional { background: var(--base); color: var(--day); border: 1.5px dashed var(--day); }
 .card-title { flex: 1; font-weight: 700; font-size: 15px; }
-.time { flex: none; font-size: 12px; color: var(--subtext0); font-variant-numeric: tabular-nums; }
+/* Shared right-hand columns so every row's time lines up:
+   [ ... | time (fixed width) | chevron slot (fixed width) ] with identical right padding. */
+.time {
+  flex: none;
+  width: 76px;
+  font-size: 12px;
+  color: var(--subtext0);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.more {
+  flex: none;
+  width: 10px;
+  color: var(--overlay1);
+  font-size: 16px;
+  line-height: 1;
+  text-align: right;
+}
 .desc { margin: 4px 0 0; font-size: 13px; color: var(--subtext1); }
 .addr { margin: 6px 0 0; font-size: 12px; color: var(--subtext0); }
 .note { margin: 6px 0 0; font-size: 12px; color: var(--subtext0); }
@@ -282,7 +299,7 @@ button { font: inherit; color: inherit; }
 .btn:active { background: var(--crust); }
 .btn.primary { background: var(--day); border-color: var(--day); color: var(--base); }
 
-/* plain timeline rows: lodging, activity, hidden moves */
+/* plain timeline rows: lodging */
 .row {
   display: flex;
   align-items: center;
@@ -293,17 +310,18 @@ button { font: inherit; color: inherit; }
   font-size: 13px;
   color: var(--subtext1);
 }
-.row.lodging, .row.activity { background: var(--base); border: 1px dashed var(--surface1); }
+.row.lodging { background: var(--base); border: 1px dashed var(--surface1); }
 .row .grow { flex: 1; }
 
 /* leg rows (between places) */
 .leg {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 8px; /* same gap as cards/rows keeps the time column aligned */
   margin: 0 0 4px 18px;
-  padding: 6px 12px 6px 14px;
+  padding: 6px 14px 6px 14px;
   border-left: 3px solid var(--surface1);
+  border-right: 1px solid transparent; /* match cards' 1px border so right columns align */
   font-size: 12.5px;
   color: var(--subtext1);
   cursor: default;
@@ -312,10 +330,10 @@ button { font: inherit; color: inherit; }
 .leg.routed:active, .leg.active { background: color-mix(in srgb, var(--day) 10%, transparent); }
 .leg.alt { border-left-style: dashed; border-left-color: var(--overlay0); }
 .leg .icon { flex: none; font-size: 15px; line-height: 1.3; }
+.leg .time, .leg .more { line-height: 1.45; }
 .leg .body { flex: 1; }
 .leg .main { font-weight: 600; color: var(--text); }
 .leg .cmp { margin-top: 2px; }
-.leg .more { flex: none; color: var(--overlay1); font-size: 16px; line-height: 1.2; }
 
 .verdict { font-weight: 700; }
 .verdict.ok { color: var(--green); }

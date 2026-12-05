@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def rest_key() -> str:
-    return (ROOT / "rest_key").read_text().strip()
+    return (ROOT / "private" / "rest_key").read_text().strip()
 
 
 def search(query: str, size: int = 3) -> list[dict]:

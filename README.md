@@ -47,7 +47,6 @@ uv run python -m http.server 8000 -d docs             # http://localhost:8000 �
   - `stop`: 지도에 번호로 표시되는 장소 (`id`, `name`, `address`, `lat`, `lng`, `duration`, 선택 `kakaoId`, `note`, `tel`, `cost`, `optional`)
   - `lodging`: 숙소. 위치 없이 시간만 표시, 인접 구간은 비공개
   - `move`: 이동 (`mode`: `walk`|`car`, `minutes`; `null`이면 앞 일정에 포함된 이동)
-  - `activity`: 위치 없는 활동 (`name`, `duration`)
 - 일차 탭, 날짜·요일 표시, 일차별 색상(Catppuccin Latte)은 자동 생성
 
 카카오 지도는 카카오 개발자 콘솔에 등록된 도메인에서만 표시됨.

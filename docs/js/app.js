@@ -129,11 +129,6 @@ function buildDay(day) {
       clock += item.minutes || 0;
       continue;
     }
-    if (item.type === 'activity') {
-      entries.push({ kind: 'activity', item, start: clock, end: clock + item.duration });
-      clock += item.duration;
-      continue;
-    }
 
     const dest = item.type === 'stop' ? { stop: item } : { lodging: true };
     flushLeg(dest);
@@ -241,30 +236,26 @@ function renderEntry(e) {
     return el('div', { class: 'row lodging' },
       el('span', {}, '🏨'),
       el('span', { class: 'grow' }, e.item.name),
-      el('span', { class: 'time' }, e.end ? `${fmt(e.start)}–${fmt(e.end)}` : fmt(e.start)));
-  }
-  if (e.kind === 'activity') {
-    return el('div', { class: 'row activity' },
-      el('span', {}, '👣'),
-      el('span', { class: 'grow' }, e.item.name, e.item.note ? el('div', { class: 'note' }, e.item.note) : null),
-      el('span', { class: 'time' }, `${fmt(e.start)}–${fmt(e.end)}`));
+      el('span', { class: 'time' }, e.end ? `${fmt(e.start)}–${fmt(e.end)}` : fmt(e.start)),
+      el('span', { class: 'more' }));
   }
   return null;
 }
 
 function renderStop(e) {
   const s = e.item;
-  let time = fmt(e.start);
-  if (e.end) time += `–${fmt(e.end)}`;
-  if (s.durationNote) time = s.duration ? `${time}` : s.durationNote;
+  // A zero-duration stop with a note (e.g. covered by the previous stop) shows no time.
+  const time = !s.duration && s.durationNote ? ''
+    : e.end ? `${fmt(e.start)}–${fmt(e.end)}` : fmt(e.start);
 
   return el('article', { class: 'card', id: `stop-${s.id}` },
     el('div', { class: 'card-head', onclick: () => selectStop(s.id, { pan: true }) },
       el('span', { class: `badge${s.optional ? ' optional' : ''}` }, s.label),
       el('span', { class: 'card-title' }, s.name, s.optional ? el('span', { class: 'chip' }, '선택') : null),
-      el('span', { class: 'time' }, time)),
+      el('span', { class: 'time' }, time),
+      el('span', { class: 'more' })),
     s.desc ? el('p', { class: 'desc' }, s.desc,
-      s.duration && s.durationNote ? el('span', { class: 'chip' }, s.durationNote) : null,
+      s.durationNote ? el('span', { class: 'chip' }, s.durationNote) : null,
       s.cost != null ? el('span', { class: 'chip' }, s.cost ? `2인 ${s.cost.toLocaleString()}원` : '무료') : null) : null,
     el('p', { class: 'addr' }, s.address),
     s.note ? el('p', { class: 'note' }, s.note) : null,
@@ -302,8 +293,8 @@ function renderLeg(e) {
       compareLines(e).join(' · '),
       v ? [' ', el('span', { class: `verdict ${v.cls}` }, v.text)] : null) : null,
     e.note ? el('div', { class: 'cmp muted' }, e.note) : null),
-  timeText ? el('span', { class: 'time' }, timeText) : null,
-  key ? el('span', { class: 'more' }, '›') : null);
+  el('span', { class: 'time' }, timeText || ''),
+  el('span', { class: 'more' }, key ? '›' : ''));
 }
 
 function renderFootnote() {

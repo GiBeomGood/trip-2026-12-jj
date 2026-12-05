@@ -200,10 +200,6 @@ def collect_legs(trip: dict[str, Any], lodging: LatLng | None) -> list[Leg]:
                 moves.append(item)
                 clock += timedelta(minutes=item["minutes"] or 0)
                 continue
-            if kind == "activity":
-                clock += timedelta(minutes=item.get("duration") or 0)
-                depart = clock
-                continue
 
             if kind == "stop":
                 pt = Point(
