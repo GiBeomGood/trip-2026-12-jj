@@ -1,36 +1,53 @@
 # 전주 1박 2일 · 여행 동선 지도
 
-2026.12.25(금) ~ 12.26(토) 전주 여행 동선을 카카오맵 위에 표시하는 모바일용 페이지.
+여행 동선을 카카오맵 위에 표시하는 모바일용 정적 페이지. 다른 여행에도 `docs/data/trip.json`만 바꿔서 템플릿으로 쓸 수 있음.
 
 - 사이트: https://gibeomgood.github.io/trip-2026-12-jj/
 - 장소 번호: `<일차>-<순서>` (예: 1-3, 2-2)
-- 장소마다 주소 복사 / 카카오맵 길찾기 버튼
+- 장소마다 주소 복사, 현재 위치 → 장소 카카오맵 길찾기
 - 구간(선) 또는 리스트의 이동 줄을 누르면 경로 강조 + 계획 시간과 검증 시간 비교
 - 숙소와 숙소를 오가는 구간은 공개하지 않음
 
 ## 구조
 
-| 경로 | 내용 |
-|---|---|
-| `index.html`, `css/`, `js/` | 정적 사이트 (빌드 없음, Node 불필요) |
-| `data/trip.json` | 일정 원본 (장소·주소·좌표·소요시간) |
-| `data/routes.json` | 경로선과 검증 시간 (스크립트로 생성) |
-| `scripts/build_routes.py` | 경로 계산 (도보: OSM, 차량: 카카오모빌리티 미래 길찾기 + OSM) |
-| `scripts/kakao_search.py` | 카카오 장소 검색으로 좌표 찾기 |
-| `전주_1박_2일_여행_계획_공개본.xlsx` | 숙소 정보를 뺀 엑셀 계획 |
+```
+docs/                  GitHub Pages로 배포되는 사이트 (빌드 없음, Node 불필요)
+  index.html, css/, js/
+  data/trip.json       일정 원본: 날짜, 장소, 주소, 좌표, 소요시간
+  data/routes.json     경로선과 검증 시간 (스크립트로 생성)
+plan/itinerary.xlsx    숙소 정보를 뺀 엑셀 계획
+scripts/
+  build_routes.py      경로 계산 (도보: OSM, 차량: 카카오모빌리티 미래 길찾기)
+  kakao_search.py      카카오 장소 검색으로 좌표 찾기
+private/               (gitignore) 로컬 전용
+  rest_key             카카오 REST API 키
+  js_key               카카오 JavaScript 키 (사이트에는 index.html에 직접 들어감)
+  lodging.json         숙소 좌표 {"lat": ..., "lng": ...}. 없으면 숙소 구간은 건너뜀
+  itinerary.xlsx       원본 엑셀
+  sanitize_xlsx.py     원본 → plan/itinerary.xlsx 공개본 생성
+```
 
-## 로컬에서 작업하기 (다른 컴퓨터 포함)
+다른 컴퓨터에서는 `private/` 폴더만 따로 옮기면 됨.
 
-repo에 없는 파일 (gitignore):
-
-- `rest_key` — 카카오 REST API 키 (한 줄)
-- `private/lodging.json` — 숙소 좌표 `{"lat": ..., "lng": ...}`. 없으면 숙소 구간 검증만 건너뜀
-- 원본 엑셀
+## 작업 흐름
 
 ```zsh
 uv sync
-uv run python scripts/build_routes.py     # trip.json 수정 후 경로 재생성
-uv run python -m http.server 8000         # http://localhost:8000 미리보기
+uv run python scripts/kakao_search.py "장소 이름"     # 좌표 찾기 → trip.json에 입력
+uv run python scripts/build_routes.py                 # 경로·검증 시간 재생성
+uv run python scripts/build_routes.py --apply         # 이동 시간을 검증값(10분 올림)으로 갱신 후 재생성
+uv run python private/sanitize_xlsx.py                # 엑셀 공개본 갱신
+uv run python -m http.server 8000 -d docs             # http://localhost:8000 미리보기
 ```
 
-카카오 지도는 카카오 개발자 콘솔에 등록된 도메인(`https://gibeomgood.github.io`, `http://localhost:8000`)에서만 표시된다.
+## trip.json 요약
+
+- `days[]`: `day`(일차 번호), `date`(YYYY-MM-DD), `start`(HH:MM), `items[]`, 선택 `extraLegs[]`
+- `items[]`의 `type`
+  - `stop`: 지도에 번호로 표시되는 장소 (`id`, `name`, `address`, `lat`, `lng`, `duration`, 선택 `kakaoId`, `note`, `tel`, `cost`, `optional`)
+  - `lodging`: 숙소. 위치 없이 시간만 표시, 인접 구간은 비공개
+  - `move`: 이동 (`mode`: `walk`|`car`, `minutes`; `null`이면 앞 일정에 포함된 이동)
+  - `activity`: 위치 없는 활동 (`name`, `duration`)
+- 일차 탭, 날짜·요일 표시, 일차별 색상(Catppuccin Latte)은 자동 생성
+
+카카오 지도는 카카오 개발자 콘솔에 등록된 도메인에서만 표시됨.

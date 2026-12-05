@@ -1,9 +1,10 @@
 /* Trip route map — Kakao Maps + plain JS, no build step. */
 'use strict';
 
-const DAY_COLORS = { 1: '#1e66f5', 2: '#fe640b' }; // Latte blue / peach
+// Catppuccin Latte accents, cycled per day (blue, peach, green, mauve, teal, red, yellow, pink).
+const DAY_PALETTE = ['#1e66f5', '#fe640b', '#40a02b', '#8839ef', '#179299', '#d20f39', '#df8e1d', '#ea76cb'];
 const ALT_COLOR = '#8c8fa1'; // Latte overlay1
-const TRIP_DATES = { 1: '2026-12-25', 2: '2026-12-26' };
+const WEEKDAYS = '일월화수목금토';
 const MODE_LABEL = { walk: '도보', car: '차량' };
 const MODE_ICON = { walk: '🚶', car: '🚗' };
 
@@ -46,8 +47,15 @@ const toMin = (hhmm) => {
   return h * 60 + m;
 };
 const fmt = (min) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
-const fmtMin = (m) => (m >= 60 ? `${Math.floor(m / 60)}시간 ${Math.round(m % 60)}분` : `${Math.round(m)}분`);
+const fmtMin = (m) => {
+  const t = Math.round(m);
+  if (t < 60) return `${t}분`;
+  return t % 60 ? `${Math.floor(t / 60)}시간 ${t % 60}분` : `${t / 60}시간`;
+};
 const fmtDist = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)}km` : `${m}m`);
+const parseDate = (iso) => new Date(`${iso}T00:00`);
+const weekday = (iso) => WEEKDAYS[parseDate(iso).getDay()];
+const fmtDate = (iso) => { const d = parseDate(iso); return `${d.getMonth() + 1}/${d.getDate()}(${weekday(iso)})`; };
 
 let toastTimer;
 function toast(msg) {
@@ -164,7 +172,14 @@ function buildDay(day) {
     });
   }
 
-  return { ...day, entries, stops, color: DAY_COLORS[day.day] };
+  return {
+    ...day,
+    entries,
+    stops,
+    label: `${day.day}일차`,
+    dateLabel: fmtDate(day.date),
+    color: DAY_PALETTE[(day.day - 1) % DAY_PALETTE.length],
+  };
 }
 
 function legKey(entry) {
@@ -187,7 +202,7 @@ function compareLines(entry) {
   if (!r) return [];
   const lines = [];
   if (r.mode === 'car') {
-    const wd = '일월화수목금토'[new Date(`${TRIP_DATES[r.day]}T00:00`).getDay()];
+    const wd = weekday(state.days.find((d) => d.day === r.day).date);
     lines.push(`카카오 예상 ${fmtMin(r.kakaoMinutes)} (${wd} ${r.kakaoDepart} 출발 기준)`);
     lines.push(`OSM(교통 없음) ${fmtMin(r.osmMinutes)}`);
   } else {
@@ -203,10 +218,12 @@ function renderTabs() {
   tabs.replaceChildren(...state.days.map((d) => el('button', {
     class: 'tab',
     role: 'tab',
+    id: `tab-${d.day}`,
     style: `--tab-c:${d.color}`,
     'aria-selected': String(d.day === state.day),
     onclick: () => selectDay(d.day),
-  }, `${d.label} · ${d.date}`)));
+  }, el('span', { class: 'tab-day' }, d.label), el('span', { class: 'tab-date' }, d.dateLabel))));
+  document.getElementById(`tab-${state.day}`)?.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 
 function renderList() {
@@ -253,7 +270,7 @@ function renderStop(e) {
     s.note ? el('p', { class: 'note' }, s.note) : null,
     el('div', { class: 'actions' },
       el('button', { class: 'btn primary', onclick: () => copyText(s.address) }, '📋 주소 복사'),
-      el('a', { class: 'btn', href: kakaoToUrl(s), target: '_blank', rel: 'noopener' }, '🧭 길찾기'),
+      el('a', { class: 'btn', href: kakaoToUrl(s), target: '_blank', rel: 'noopener', onclick: (ev) => navigateFromHere(ev, s) }, '🧭 길찾기'),
       el('a', { class: 'btn', href: kakaoPlaceUrl(s), target: '_blank', rel: 'noopener' }, '카카오맵'),
       s.tel ? el('a', { class: 'btn', href: `tel:${s.tel}` }, '📞 전화') : null));
 }
@@ -291,8 +308,9 @@ function renderLeg(e) {
 
 function renderFootnote() {
   return el('div', { class: 'footnote' },
-    el('p', {}, '시간: 엑셀 계획값(10분 단위 올림). 도보는 OpenStreetMap 도보 경로, 차량은 카카오모빌리티 미래 길찾기(해당 날짜·시각 출발 예측)와 OSM(교통 없는 상태)으로 1회 검증했어요.'),
-    el('p', {}, '구간(선)이나 리스트의 이동 줄을 누르면 경로가 강조돼요. 숙소와 숙소를 오가는 구간은 공개하지 않아요.'));
+    el('p', {}, '이동 시간: 도보는 OpenStreetMap 도보 경로, 차량은 카카오모빌리티 미래 길찾기(해당 날짜·시각 출발 예측) 결과를 10분 단위로 올림한 값이에요.'),
+    el('p', {}, '구간(선)이나 리스트의 이동 줄을 누르면 경로가 강조돼요. 🧭 길찾기는 현재 위치에서 출발하도록 카카오맵을 열어요.'),
+    el('p', {}, '숙소와 숙소를 오가는 구간은 공개하지 않아요.'));
 }
 
 /* ---------------------------------------------------------------- map UI */
@@ -463,6 +481,33 @@ function showLegCard(e) {
   card.hidden = false;
 }
 
+/**
+ * Open Kakao Map directions from the current location to `stop`.
+ * The tab is opened synchronously (popup blockers) and pointed at the URL once
+ * the position is known; without a position it falls back to destination-only.
+ */
+function navigateFromHere(ev, stop) {
+  if (!navigator.geolocation) return; // let the plain link handle it
+  ev.preventDefault();
+  const win = window.open('', '_blank');
+  const go = (url) => {
+    if (win && !win.closed) win.location.href = url;
+    else window.location.href = url;
+  };
+  toast('현재 위치 확인 중…');
+  navigator.geolocation.getCurrentPosition(
+    (pos) => go(kakaoLegUrl(
+      { name: '내 위치', lat: pos.coords.latitude, lng: pos.coords.longitude },
+      stop,
+    )),
+    () => {
+      toast('위치를 못 가져와서 도착지만 설정했어요');
+      go(kakaoToUrl(stop));
+    },
+    { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 },
+  );
+}
+
 /* --------------------------------------------------------------- tools */
 
 function locateMe() {
@@ -488,8 +533,11 @@ function toggleExpand() {
 function defaultDay() {
   const today = new Date();
   const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-  const hit = Object.entries(TRIP_DATES).find(([, d]) => d === iso);
-  return hit ? Number(hit[0]) : 1;
+  const days = state.days;
+  const hit = days.find((d) => d.date === iso);
+  if (hit) return hit.day;
+  // After the trip, show the last day; before it, the first.
+  return iso > days[days.length - 1].date ? days[days.length - 1].day : days[0].day;
 }
 
 function showMapError(msg) {
@@ -511,7 +559,10 @@ async function main() {
   state.day = defaultDay();
 
   $('#title').textContent = trip.title;
-  $('#subtitle').textContent = trip.subtitle;
+  const first = state.days[0];
+  const last = state.days[state.days.length - 1];
+  const range = state.days.length > 1 ? `${fmtDate(first.date)} ~ ${fmtDate(last.date)}` : fmtDate(first.date);
+  $('#subtitle').textContent = [range, trip.subtitle].filter(Boolean).join(' · ');
   document.title = trip.title;
 
   renderTabs();

@@ -1,40 +1,49 @@
-"""Build route geometries and travel-time comparisons for the trip map.
+"""Build route geometries and travel-time checks for the trip map.
 
-Reads ``data/trip.json`` (and optionally ``private/lodging.json``), queries routing
-services once, and writes ``data/routes.json`` containing only public legs (legs
-touching the lodging are excluded). A full comparison report, including hidden
-legs, is printed to stdout only.
+Reads ``docs/data/trip.json`` (and optionally ``private/lodging.json``), queries
+routing services, and writes ``docs/data/routes.json`` containing only public legs
+(legs touching the lodging are excluded). A full report, including hidden legs, is
+printed to stdout only.
 
 Routing sources:
-- Walking: FOSSGIS OSRM foot profile (routing.openstreetmap.de).
-- Driving: Kakao Mobility future-directions API at the planned departure time,
-  plus the public OSRM demo server as the traffic-free baseline the plan used.
+- Walking: FOSSGIS OSRM foot profile (routing.openstreetmap.de). Kakao offers no
+  public walking-directions API.
+- Driving: Kakao Mobility future-directions API at the planned departure time
+  (traffic-pattern estimate), plus the public OSRM server as a traffic-free baseline.
+
+With ``--apply``, each move's planned minutes are replaced by the routed estimate
+rounded up to 10 minutes (Kakao for driving, OSM for walking), and the schedule is
+recomputed until departure times stop changing.
 
 Usage:
-    uv run python scripts/build_routes.py
+    uv run python scripts/build_routes.py [--apply]
 """
 
-import hashlib
+import argparse
 import json
 import math
-import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
-TRIP_PATH = ROOT / "data" / "trip.json"
-ROUTES_PATH = ROOT / "data" / "routes.json"
-LODGING_PATH = ROOT / "private" / "lodging.json"
-REST_KEY_PATH = ROOT / "rest_key"
-CACHE_DIR = ROOT / ".cache"
+TRIP_PATH = ROOT / "docs" / "data" / "trip.json"
+ROUTES_PATH = ROOT / "docs" / "data" / "routes.json"
+PRIVATE_DIR = ROOT / "private"
+LODGING_PATH = PRIVATE_DIR / "lodging.json"
+REST_KEY_PATH = PRIVATE_DIR / "rest_key"
 
-TRIP_DATES = {1: "2026-12-25", 2: "2026-12-26"}
 USER_AGENT = "trip-map-builder/1.0"
+OSRM_FOOT = "https://routing.openstreetmap.de/routed-foot/route/v1/foot"
+OSRM_CAR = "https://router.project-osrm.org/route/v1/driving"
+ROUND_TO = 10
+MAX_APPLY_PASSES = 5
 
 LatLng = tuple[float, float]
+
+_memo: dict[str, dict[str, Any]] = {}  # per-run memo; nothing is written to disk
 
 
 @dataclass
@@ -62,6 +71,8 @@ class Leg:
     in_activity: bool
     label: str | None = None
     extra: bool = False
+    # The JSON object whose "minutes" field holds this leg's planned time.
+    minutes_owner: dict[str, Any] | None = field(default=None, repr=False)
 
     @property
     def key(self) -> str:
@@ -72,28 +83,29 @@ class Leg:
         return self.src.hidden or self.dst.hidden
 
 
+@dataclass
+class Estimate:
+    distance_m: float
+    minutes: float
+    path: list[LatLng]
+    osm_minutes: float | None = None  # traffic-free baseline for driving legs
+
+
 # --------------------------------------------------------------------------- HTTP
 
 
 def fetch_json(url: str, headers: dict[str, str] | None = None) -> dict[str, Any]:
-    """GET a JSON document, caching the response on disk by URL."""
-    CACHE_DIR.mkdir(exist_ok=True)
-    cache = CACHE_DIR / (hashlib.sha1(url.encode()).hexdigest() + ".json")
-    if cache.exists():
-        return json.loads(cache.read_text())
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        data = json.load(resp)
-    cache.write_text(json.dumps(data))
-    return data
+    """GET a JSON document (memoized for the duration of this run)."""
+    if url not in _memo:
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            _memo[url] = json.load(resp)
+    return _memo[url]
 
 
-def osrm_route(profile_url: str, a: LatLng, b: LatLng) -> tuple[float, float, list[LatLng]]:
+def osrm_route(base: str, a: LatLng, b: LatLng) -> tuple[float, float, list[LatLng]]:
     """Return (distance_m, duration_s, [(lat, lng), ...]) from an OSRM server."""
-    url = (
-        f"{profile_url}/{a[1]},{a[0]};{b[1]},{b[0]}"
-        "?overview=full&geometries=geojson"
-    )
+    url = f"{base}/{a[1]},{a[0]};{b[1]},{b[0]}?overview=full&geometries=geojson"
     route = fetch_json(url)["routes"][0]
     coords = [(lat, lng) for lng, lat in route["geometry"]["coordinates"]]
     return route["distance"], route["duration"], coords
@@ -118,6 +130,16 @@ def kakao_future_route(
             coords.extend((v[i + 1], v[i]) for i in range(0, len(v), 2))
     summary = route["summary"]
     return summary["distance"], summary["duration"], coords
+
+
+def estimate(leg: Leg, rest_key: str) -> Estimate:
+    a, b = (leg.src.lat, leg.src.lng), (leg.dst.lat, leg.dst.lng)
+    if leg.mode == "walk":
+        dist, dur, path = osrm_route(OSRM_FOOT, a, b)
+        return Estimate(dist, dur / 60, simplify(path, 3))
+    _, o_dur, _ = osrm_route(OSRM_CAR, a, b)
+    dist, dur, path = kakao_future_route(a, b, leg.depart, rest_key)
+    return Estimate(dist, dur / 60, simplify(path, 12), osm_minutes=o_dur / 60)
 
 
 # ----------------------------------------------------------------------- geometry
@@ -165,51 +187,50 @@ def collect_legs(trip: dict[str, Any], lodging: LatLng | None) -> list[Leg]:
     """Walk each day's items and produce legs between consecutive located points."""
     legs: list[Leg] = []
     for day in trip["days"]:
-        date = TRIP_DATES[day["day"]]
-        clock = datetime.fromisoformat(f"{date}T{day['start']}")
+        clock = datetime.fromisoformat(f"{day['date']}T{day['start']}")
         points: dict[str, Point] = {}
         prev: Point | None = None
-        pending_minutes: int | None = None
-        pending_mode = "walk"
-        saw_move = False
+        moves: list[dict[str, Any]] = []
         depart = clock
         lodging_count = 0
 
         for item in day["items"]:
             kind = item["type"]
-            if kind in ("stop", "lodging"):
-                if kind == "stop":
-                    pt = Point(
-                        item["id"], item["name"], item["lat"], item["lng"],
-                        hidden=False, optional=bool(item.get("optional")),
-                    )
-                else:
-                    lodging_count += 1
-                    pt = Point(
-                        f"lodging-d{day['day']}-{lodging_count}", "숙소",
-                        *(lodging or (math.nan, math.nan)), hidden=True, optional=False,
-                    )
-                points[pt.key] = pt
-                if prev is not None:
-                    legs.append(
-                        Leg(
-                            day["day"], prev, pt, pending_mode,
-                            pending_minutes if saw_move else None,
-                            depart, in_activity=not saw_move or pending_minutes is None,
-                        )
-                    )
-                clock += timedelta(minutes=item.get("duration") or 0)
-                prev, depart = pt, clock
-                pending_minutes, pending_mode, saw_move = None, "walk", False
-            elif kind == "move":
-                saw_move = True
-                pending_mode = item["mode"]
-                if item["minutes"] is not None:
-                    pending_minutes = (pending_minutes or 0) + item["minutes"]
+            if kind == "move":
+                moves.append(item)
                 clock += timedelta(minutes=item["minutes"] or 0)
-            elif kind == "activity":
+                continue
+            if kind == "activity":
                 clock += timedelta(minutes=item.get("duration") or 0)
                 depart = clock
+                continue
+
+            if kind == "stop":
+                pt = Point(
+                    item["id"], item["name"], item["lat"], item["lng"],
+                    hidden=False, optional=bool(item.get("optional")),
+                )
+            else:
+                lodging_count += 1
+                pt = Point(
+                    f"lodging-d{day['day']}-{lodging_count}", "숙소",
+                    *(lodging or (math.nan, math.nan)), hidden=True, optional=False,
+                )
+            points[pt.key] = pt
+            if prev is not None:
+                timed = [m for m in moves if m["minutes"] is not None]
+                legs.append(
+                    Leg(
+                        day["day"], prev, pt,
+                        mode=moves[0]["mode"] if moves else "walk",
+                        excel_minutes=sum(m["minutes"] for m in timed) if timed else None,
+                        depart=depart,
+                        in_activity=not timed,
+                        minutes_owner=timed[0] if len(timed) == 1 else None,
+                    )
+                )
+            clock += timedelta(minutes=item.get("duration") or 0)
+            prev, depart, moves = pt, clock, []
 
         for extra in day.get("extraLegs", []):
             src, dst = points[extra["from"]], points[extra["to"]]
@@ -218,78 +239,108 @@ def collect_legs(trip: dict[str, Any], lodging: LatLng | None) -> list[Leg]:
                 Leg(
                     day["day"], src, dst, extra["mode"], extra["minutes"], base.depart,
                     in_activity=False, label=extra.get("label"), extra=True,
+                    minutes_owner=extra,
                 )
             )
     return legs
 
 
+def round_up(minutes: float) -> int:
+    return max(ROUND_TO, math.ceil(minutes / ROUND_TO) * ROUND_TO)
+
+
+def apply_estimates(trip: dict[str, Any], lodging: LatLng | None, rest_key: str) -> list[str]:
+    """Set planned minutes to rounded estimates until the schedule is stable."""
+    changes: dict[str, str] = {}
+    for _ in range(MAX_APPLY_PASSES):
+        changed = False
+        for leg in collect_legs(trip, lodging):
+            if leg.minutes_owner is None or (leg.hidden and lodging is None):
+                continue
+            new = round_up(estimate(leg, rest_key).minutes)
+            old = leg.minutes_owner["minutes"]
+            if new != old:
+                leg.minutes_owner["minutes"] = new
+                changed = True
+                first = changes.get(leg.key, f"{old}").split(" → ")[0]
+                changes[leg.key] = f"{first} → {new}"
+                changes[leg.key + "#name"] = f"D{leg.day} {leg.src.name} → {leg.dst.name}"
+        if not changed:
+            break
+    else:
+        raise RuntimeError("schedule did not converge")
+    return [
+        f"  {changes[k + '#name']}: {v}분"
+        for k, v in changes.items() if not k.endswith("#name")
+    ]
+
+
 # ----------------------------------------------------------------------------- main
 
 
-def build() -> None:
+def build(apply: bool) -> None:
     trip = json.loads(TRIP_PATH.read_text())
     lodging_raw = json.loads(LODGING_PATH.read_text()) if LODGING_PATH.exists() else None
     lodging = (lodging_raw["lat"], lodging_raw["lng"]) if lodging_raw else None
     rest_key = REST_KEY_PATH.read_text().strip()
 
-    public: dict[str, Any] = {}
+    if apply:
+        changes = apply_estimates(trip, lodging, rest_key)
+        TRIP_PATH.write_text(json.dumps(trip, ensure_ascii=False, indent=2) + "\n")
+        print("planned minutes updated:" if changes else "planned minutes unchanged")
+        print("\n".join(changes))
+        print()
+
+    public: list[dict[str, Any]] = []
     report: list[str] = []
     for leg in collect_legs(trip, lodging):
         if leg.hidden and lodging is None:
             continue
-        a, b = (leg.src.lat, leg.src.lng), (leg.dst.lat, leg.dst.lng)
+        est = estimate(leg, rest_key)
         entry: dict[str, Any] = {
             "day": leg.day,
             "from": leg.src.key,
             "to": leg.dst.key,
             "mode": leg.mode,
-            "excelMinutes": leg.excel_minutes,
             "inActivity": leg.in_activity,
             "optional": leg.src.optional or leg.dst.optional,
             "extra": leg.extra,
+            "distanceM": round(est.distance_m),
         }
         if leg.label:
             entry["label"] = leg.label
-
         if leg.mode == "walk":
-            dist, dur, path = osrm_route(
-                "https://routing.openstreetmap.de/routed-foot/route/v1/foot", a, b
-            )
-            entry.update(distanceM=round(dist), osmMinutes=round(dur / 60, 1))
-            path = simplify(path, 3)
-            summary = f"OSM 도보 {dur / 60:5.1f}분"
+            entry["osmMinutes"] = round(est.minutes, 1)
+            summary = f"OSM 도보 {est.minutes:5.1f}분"
         else:
-            o_dist, o_dur, _ = osrm_route(
-                "https://router.project-osrm.org/route/v1/driving", a, b
-            )
-            k_dist, k_dur, path = kakao_future_route(a, b, leg.depart, rest_key)
             entry.update(
-                distanceM=round(k_dist),
-                osmMinutes=round(o_dur / 60, 1),
-                kakaoMinutes=round(k_dur / 60, 1),
+                kakaoMinutes=round(est.minutes, 1),
+                osmMinutes=round(est.osm_minutes or 0, 1),
                 kakaoDepart=f"{leg.depart:%H:%M}",
             )
-            path = simplify(path, 12)
             summary = (
-                f"OSM {o_dur / 60:5.1f}분 ({o_dist / 1000:.1f}km) | "
-                f"카카오({leg.depart:%m/%d %H:%M} 출발) {k_dur / 60:5.1f}분 ({k_dist / 1000:.1f}km)"
+                f"카카오({leg.depart:%m/%d %H:%M} 출발) {est.minutes:5.1f}분 | "
+                f"OSM {est.osm_minutes:5.1f}분"
             )
-        entry["path"] = [[round(lat, 5), round(lng, 5)] for lat, lng in path]
+        entry["path"] = [[round(lat, 5), round(lng, 5)] for lat, lng in est.path]
 
-        excel = "  -" if leg.excel_minutes is None else f"{leg.excel_minutes:3d}"
+        planned = "  -" if leg.excel_minutes is None else f"{leg.excel_minutes:3d}"
         tag = "[숨김]" if leg.hidden else ("[활동중]" if leg.in_activity else "")
         report.append(
             f"D{leg.day} {leg.src.name} → {leg.dst.name} {tag}\n"
-            f"    엑셀 {excel}분 | {summary} | 경로점 {len(path)}"
+            f"    계획 {planned}분 | {summary} | {est.distance_m / 1000:.1f}km"
         )
         if not leg.hidden:
-            public[leg.key + (":extra" if leg.extra else "")] = entry
+            public.append(entry)
 
-    ROUTES_PATH.write_text(json.dumps({"legs": list(public.values())}, ensure_ascii=False))
+    ROUTES_PATH.write_text(json.dumps({"legs": public}, ensure_ascii=False))
     print("\n".join(report))
     print(f"\nwrote {ROUTES_PATH.relative_to(ROOT)} ({len(public)} public legs, "
           f"{ROUTES_PATH.stat().st_size / 1024:.1f} KiB)")
 
 
 if __name__ == "__main__":
-    build()
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--apply", action="store_true",
+                        help="replace planned minutes with rounded routed estimates")
+    build(parser.parse_args().apply)

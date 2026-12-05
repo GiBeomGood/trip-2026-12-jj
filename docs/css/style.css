@@ -180,29 +180,40 @@ button { font: inherit; color: inherit; }
 }
 .leg-card h3 { margin: 0 24px 6px 0; font-size: 14px; }
 
-/* ---------- tabs ---------- */
+/* ---------- tabs (horizontally scrollable; scales to any number of days) ---------- */
 .tabs {
   display: flex;
   gap: 6px;
   padding: 8px 12px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
   background: var(--base);
   border-bottom: 1px solid var(--crust);
   flex: none;
 }
+.tabs::-webkit-scrollbar { display: none; }
 .tab {
-  flex: 1;
-  padding: 8px 0;
+  flex: 1 0 auto;
+  min-width: 88px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 5px 12px;
   border-radius: 10px;
   border: 1px solid var(--surface0);
   background: var(--mantle);
-  font-weight: 600;
+  scroll-snap-align: center;
   cursor: pointer;
 }
+.tab-day { font-weight: 700; font-size: 14px; line-height: 1.25; }
+.tab-date { font-size: 11px; color: var(--subtext0); line-height: 1.25; }
 .tab[aria-selected="true"] {
   background: var(--tab-c);
   border-color: var(--tab-c);
   color: var(--base);
 }
+.tab[aria-selected="true"] .tab-date { color: var(--base); opacity: .85; }
 
 /* ---------- list ---------- */
 .list {
