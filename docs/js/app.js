@@ -198,10 +198,11 @@ function compareLines(entry) {
   const lines = [];
   if (r.mode === 'car') {
     const wd = weekday(state.days.find((d) => d.day === r.day).date);
-    lines.push(`카카오 예상 ${fmtMin(r.kakaoMinutes)} (${wd} ${r.kakaoDepart} 출발 기준)`);
-    lines.push(`OSM(교통 없음) ${fmtMin(r.osmMinutes)}`);
+    lines.push(`카카오 길찾기 예상 ${fmtMin(r.kakaoMinutes)} (${wd} ${r.kakaoDepart} 출발 기준)`);
+    lines.push(`막힘 없을 때 ${fmtMin(r.osmMinutes)} (오픈스트리트맵)`);
   } else {
-    lines.push(`OSM 도보 ${fmtMin(r.osmMinutes)}`);
+    // Kakao has no public walking-directions API, so walks use OpenStreetMap.
+    lines.push(`오픈스트리트맵 도보 경로 ${fmtMin(r.osmMinutes)}`);
   }
   return lines;
 }
