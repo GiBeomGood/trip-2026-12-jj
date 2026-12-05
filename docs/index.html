@@ -7,8 +7,13 @@
   <meta name="robots" content="noindex">
   <title>전주 1박 2일</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🗺️</text></svg>">
+  <!-- Noto Sans KR from Google Fonts: Korean is split into small unicode-range
+       slices, so only the slices for characters on the page are downloaded. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400..700&display=swap">
   <link rel="stylesheet" href="css/latte.css?v=2894897f09">
-  <link rel="stylesheet" href="css/style.css?v=b11258b3cf">
+  <link rel="stylesheet" href="css/style.css?v=213e2a35f2">
 </head>
 <body>
   <header class="topbar">
@@ -22,7 +27,7 @@
     <div id="map" aria-label="여행 동선 지도"></div>
     <div class="map-tools">
       <button id="btnLocate" class="tool"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5" class="fill"/><path d="M12 1.5v3.5M12 19v3.5M1.5 12H5M19 12h3.5"/></svg>내 위치</button>
-      <button id="btnFit" class="tool">⤢ 일정 전체</button>
+      <button id="btnFit" class="tool">⤢ 전체 일정</button>
       <button id="btnExpand" class="tool"><svg class="ico when-collapsed" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9l5-5 5 5M7 15l5 5 5-5"/></svg><svg class="ico when-expanded" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l5 5 5-5M7 20l5-5 5 5"/></svg><span class="when-collapsed">지도 크게</span><span class="when-expanded">지도 작게</span></button>
     </div>
     <div id="legCard" class="leg-card" hidden></div>
@@ -37,6 +42,6 @@
 
   <!-- Kakao Maps JavaScript key: public by design, restricted to registered domains. -->
   <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=40a3941265645d048deb6e9e5fcbb349&autoload=false"></script>
-  <script src="js/app.js?v=886323e7f7"></script>
+  <script src="js/app.js?v=37b43b3e12"></script>
 </body>
 </html>

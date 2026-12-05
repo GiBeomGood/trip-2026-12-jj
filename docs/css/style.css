@@ -14,8 +14,8 @@ html, body {
   height: 100%;
   background: var(--base);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard",
-    "Noto Sans KR", "Segoe UI", sans-serif;
+  font-family: "Noto Sans KR", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+    "Malgun Gothic", sans-serif;
   font-size: 15px;
   line-height: 1.45;
   -webkit-tap-highlight-color: transparent;

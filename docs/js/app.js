@@ -283,7 +283,7 @@ function renderLeg(e) {
   let main;
   if (e.alt) main = e.label;
   else if (e.hidden) main = `${MODE_LABEL[e.mode]} ${e.minutes}분`;
-  else if (e.minutes == null) main = `${MODE_LABEL[e.mode]} 이동 (일정에 포함)`;
+  else if (e.minutes == null) main = `${MODE_LABEL[e.mode]} 이동`; // the move note says which stop's time covers it
   else main = `${MODE_LABEL[e.mode]} ${e.minutes}분`;
   if (r) main += ` · ${fmtDist(r.distanceM)}`;
 
@@ -486,7 +486,7 @@ function showLegCard(e) {
     el('h3', {}, title),
     el('div', { class: 'cmp' },
       `${MODE_ICON[e.mode]} ${MODE_LABEL[e.mode]} · ${fmtDist(e.route.distanceM)}`,
-      e.minutes != null ? ` · 계획 ${fmtMin(e.minutes)}` : ' · 일정에 포함된 이동'),
+      e.minutes != null ? ` · 계획 ${fmtMin(e.minutes)}` : ` · ${e.note || '일정 시간에 포함'}`),
     el('div', { class: 'cmp muted' }, compareLines(e).join(' · ')),
     v ? el('div', { class: `verdict ${v.cls}` }, v.text) : null,
     el('div', { class: 'actions' },

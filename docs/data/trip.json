@@ -67,7 +67,8 @@
         {
           "type": "move",
           "mode": "walk",
-          "minutes": null
+          "minutes": null,
+          "note": "한옥마을 골목 산책 50분에 포함"
         },
         {
           "type": "stop",
@@ -84,7 +85,8 @@
         {
           "type": "move",
           "mode": "walk",
-          "minutes": null
+          "minutes": null,
+          "note": "한옥마을 골목 산책 50분에 포함"
         },
         {
           "type": "stop",
@@ -119,7 +121,8 @@
         {
           "type": "move",
           "mode": "walk",
-          "minutes": null
+          "minutes": null,
+          "note": "오목대 60분에 포함"
         },
         {
           "type": "stop",
@@ -252,31 +255,6 @@
           "duration": 50,
           "optional": true,
           "note": "두베카페 10:00~18:30 (LO 17:55), 연중무휴, 주차 약 60대. 마을 무료 개방. 아원고택은 입장료 1만원(음료 포함)·운영시간 확인."
-        },
-        {
-          "type": "move",
-          "mode": "car",
-          "minutes": 120
-        },
-        {
-          "type": "stop",
-          "id": "gimcheon",
-          "name": "김천 도착",
-          "desc": "김천시청 기준",
-          "address": "경북 김천시 시청1길 1",
-          "lat": 36.1398881671927,
-          "lng": 128.113624475917,
-          "kakaoId": "8824344",
-          "duration": null
-        }
-      ],
-      "extraLegs": [
-        {
-          "from": "museum",
-          "to": "gimcheon",
-          "mode": "car",
-          "minutes": 120,
-          "label": "두베카페 생략 시 박물관 → 김천 직행"
         }
       ]
     }
