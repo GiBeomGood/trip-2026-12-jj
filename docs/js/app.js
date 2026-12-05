@@ -84,6 +84,11 @@ const kakaoPlaceUrl = (s) => (s.kakaoId
   : `https://map.kakao.com/link/map/${encodeURIComponent(s.name)},${s.lat},${s.lng}`);
 const kakaoToUrl = (s) => `https://map.kakao.com/link/to/${encodeURIComponent(s.name)},${s.lat},${s.lng}`;
 const kakaoLegUrl = (a, b) => `https://map.kakao.com/link/from/${encodeURIComponent(a.name)},${a.lat},${a.lng}/to/${encodeURIComponent(b.name)},${b.lat},${b.lng}`;
+// TMAP app scheme (X = longitude, Y = latitude); TMAP starts from the current location itself.
+const tmapToUrl = (s) => `tmap://route?rGoName=${encodeURIComponent(s.name)}&rGoX=${s.lng}&rGoY=${s.lat}`;
+// The TMAP app only exists on phones; desktops fall back to Kakao.
+const IS_PHONE = /iPhone|iPod|Android/i.test(navigator.userAgent);
+const usesTmap = (s) => IS_PHONE && s.arriveBy === 'car';
 
 /* ------------------------------------------------------------------ model */
 
@@ -133,6 +138,9 @@ function buildDay(day) {
     const dest = item.type === 'stop' ? { stop: item } : { lodging: true };
     flushLeg(dest);
     if (dest.stop) {
+      // How we get here decides the navigation app. The day's first stop has
+      // no incoming move; this template assumes trips start by car.
+      item.arriveBy = moves[0]?.mode ?? (prev ? 'walk' : 'car');
       n += 1;
       item.label = `${day.day}-${n}`;
       item.day = day.day;
@@ -262,7 +270,7 @@ function renderStop(e) {
     s.note ? el('div', { class: 'note' }, s.note) : null,
     el('div', { class: 'actions' },
       el('button', { class: 'btn primary', onclick: () => copyText(s.address) }, '📋 주소 복사'),
-      el('a', { class: 'btn', href: kakaoToUrl(s), target: '_blank', rel: 'noopener', onclick: (ev) => navigateFromHere(ev, s) }, '🧭 길찾기'),
+      navButton(s),
       el('a', { class: 'btn', href: kakaoPlaceUrl(s), target: '_blank', rel: 'noopener' }, '카카오맵'),
       s.tel ? el('a', { class: 'btn', href: `tel:${s.tel}` }, '📞 전화') : null));
 }
@@ -301,7 +309,7 @@ function renderLeg(e) {
 function renderFootnote() {
   return el('div', { class: 'footnote' },
     el('div', {}, '이동 시간: 도보는 OpenStreetMap 도보 경로, 차량은 카카오모빌리티 미래 길찾기(해당 날짜·시각 출발 예측) 결과를 10분 단위로 올림한 값이에요.'),
-    el('div', {}, '구간(선)이나 리스트의 이동 줄을 누르면 경로가 강조돼요. 🧭 길찾기는 현재 위치에서 출발하도록 카카오맵을 열어요.'),
+    el('div', {}, '구간(선)이나 리스트의 이동 줄을 누르면 경로가 강조돼요. 🧭 길찾기는 현재 위치에서 출발해요. 휴대폰에서 차로 가는 장소는 티맵, 나머지는 카카오맵으로 열려요.'),
     el('div', {}, '숙소와 숙소를 오가는 구간은 공개하지 않아요.'));
 }
 
@@ -491,6 +499,33 @@ function showLegCard(e) {
  * The tab is opened synchronously (popup blockers) and pointed at the URL once
  * the position is known; without a position it falls back to destination-only.
  */
+const NAV_LABELS = { tmap: '🧭 티맵 길찾기', kakao: '🧭 카카오맵 길찾기' };
+
+/** Directions button: TMAP for car arrivals on phones, Kakao otherwise. */
+function navButton(s) {
+  const app = usesTmap(s) ? 'tmap' : 'kakao';
+  // Every label is stacked in one grid cell (others invisible) so the button
+  // is as wide as the longest label and the buttons after it line up.
+  const label = el('span', { class: 'label-stack' },
+    Object.entries(NAV_LABELS).map(([k, text]) =>
+      el('span', { class: k === app ? null : 'ghost', 'aria-hidden': k === app ? null : 'true' }, text)));
+  return app === 'tmap'
+    ? el('a', { class: 'btn nav', href: tmapToUrl(s), onclick: (ev) => openTmap(ev, s) }, label)
+    : el('a', { class: 'btn nav', href: kakaoToUrl(s), target: '_blank', rel: 'noopener', onclick: (ev) => navigateFromHere(ev, s) }, label);
+}
+
+/** Open TMAP; if the app doesn't take over (not installed), fall back to Kakao. */
+function openTmap(ev, stop) {
+  ev.preventDefault();
+  const fallback = setTimeout(() => {
+    if (document.hidden) return;
+    toast('티맵을 열지 못해서 카카오맵으로 열어요');
+    window.location.href = kakaoToUrl(stop);
+  }, 1500);
+  document.addEventListener('visibilitychange', () => clearTimeout(fallback), { once: true });
+  window.location.href = tmapToUrl(stop);
+}
+
 function navigateFromHere(ev, stop) {
   if (!navigator.geolocation) return; // let the plain link handle it
   ev.preventDefault();

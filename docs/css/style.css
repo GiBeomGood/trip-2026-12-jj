@@ -276,6 +276,10 @@ button { font: inherit; color: inherit; }
 }
 .btn:active { background: var(--crust); }
 .btn.primary { background: var(--day); border-color: var(--day); color: var(--base); }
+.btn.nav { justify-content: center; }
+.label-stack { display: inline-grid; justify-items: center; }
+.label-stack > * { grid-area: 1 / 1; white-space: nowrap; }
+.label-stack > .ghost { visibility: hidden; }
 
 /* plain timeline rows: lodging */
 .row {
