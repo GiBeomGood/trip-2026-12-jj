@@ -2,7 +2,9 @@
 'use strict';
 
 // Colors come from css/latte.css (single source of truth); Kakao shapes need concrete values.
-const latte = (name) => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
+// Cached: the palette never changes, and reading it forces a style recalc.
+const latteCache = {};
+const latte = (name) => (latteCache[name] ??= getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim());
 const DAY_ACCENTS = ['blue', 'peach', 'green', 'mauve', 'teal', 'red', 'yellow', 'pink']; // cycled per day
 const WEEKDAYS = '일월화수목금토';
 const MODE_LABEL = { walk: '도보', car: '차량' };
@@ -11,15 +13,13 @@ const MODE_ICON = { walk: '🚶', car: '🚗' };
 const $ = (sel) => document.querySelector(sel);
 
 const state = {
-  trip: null,
   days: [],          // built day models
-  legsByKey: {},     // route data keyed by "from>to" (and ":extra")
+  legsByKey: {},     // route data keyed by routeKey()
   day: 1,
   map: null,
-  pins: {},          // stopId -> { overlay, el }
-  lines: {},         // legKey -> { line, hit, leg }
+  pins: {},          // stopId -> { overlay, el, day }
+  lines: {},         // legKey -> { line, hit, entry, day }
   selectedLeg: null,
-  selectedStop: null,
   meOverlay: null,
   lastShapeTap: 0,
 };
@@ -65,6 +65,7 @@ const fmtMin = (m) => {
   if (t < 60) return `${t}분`;
   return t % 60 ? `${Math.floor(t / 60)}시간 ${t % 60}분` : `${t / 60}시간`;
 };
+const fmtRange = (start, end) => (end != null ? `${fmt(start)}–${fmt(end)}` : fmt(start));
 const fmtDist = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)}km` : `${m}m`);
 const parseDate = (iso) => new Date(`${iso}T00:00`);
 const weekday = (iso) => WEEKDAYS[parseDate(iso).getDay()];
@@ -107,7 +108,6 @@ const kakaoAppRouteUrl = (to, mode, from) =>
   `kakaomap://route?${from ? `sp=${from.lat},${from.lng}&` : ''}ep=${to.lat},${to.lng}&by=${mode === 'car' ? 'CAR' : 'FOOT'}`;
 // The apps only exist on phones; desktops use the Kakao Map website.
 const IS_PHONE = /iPhone|iPod|Android/i.test(navigator.userAgent);
-const usesTmap = (s) => IS_PHONE && s.arriveBy === 'car';
 
 /**
  * Map link attributes: on phones the app scheme in the same tab (the OS asks
@@ -116,6 +116,10 @@ const usesTmap = (s) => IS_PHONE && s.arriveBy === 'car';
 const mapLink = (appUrl, webUrl) => (IS_PHONE
   ? { href: appUrl }
   : { href: webUrl, target: '_blank', rel: 'noopener' });
+
+/** Key of a routed leg in routes.json; extra (alternative) legs get their own key. */
+const routeKey = (from, to, extra) => `${from}>${to}${extra ? ':extra' : ''}`;
+const dayOf = (n) => state.days.find((d) => d.day === n);
 
 /* ------------------------------------------------------------------ model */
 
@@ -136,7 +140,7 @@ function buildDay(day) {
   const flushLeg = (dest) => {
     if (!prev) return;
     const hidden = prev.lodging || dest.lodging;
-    const route = !hidden ? state.legsByKey[`${prev.stop.id}>${dest.stop.id}`] : null;
+    const route = !hidden ? state.legsByKey[routeKey(prev.stop.id, dest.stop.id)] : null;
     if (!moves.length && !route) return;
     const minutes = moves.some((m) => m.minutes != null)
       ? moves.reduce((s, m) => s + (m.minutes || 0), 0) : null;
@@ -187,7 +191,7 @@ function buildDay(day) {
   }
 
   for (const extra of day.extraLegs || []) {
-    const route = state.legsByKey[`${extra.from}>${extra.to}:extra`];
+    const route = state.legsByKey[routeKey(extra.from, extra.to, true)];
     const at = entries.findIndex((e) => e.kind === 'stop' && e.item.id === extra.to);
     entries.splice(at, 0, {
       kind: 'leg',
@@ -213,7 +217,7 @@ function buildDay(day) {
 }
 
 function legKey(entry) {
-  return entry.route ? `${entry.route.from}>${entry.route.to}${entry.alt ? ':extra' : ''}` : null;
+  return entry.route ? routeKey(entry.route.from, entry.route.to, entry.alt) : null;
 }
 
 /** Compare the plan's minutes with the routed estimate. */
@@ -232,7 +236,7 @@ function compareLines(entry) {
   if (!r) return [];
   const lines = [];
   if (r.mode === 'car') {
-    const wd = weekday(state.days.find((d) => d.day === r.day).date);
+    const wd = weekday(dayOf(r.day).date);
     lines.push(`카카오 길찾기 예상 ${fmtMin(r.kakaoMinutes)} (${wd} ${r.kakaoDepart} 출발 기준)`);
     lines.push(`막힘 없을 때 ${fmtMin(r.osmMinutes)} (오픈스트리트맵)`);
   } else {
@@ -258,7 +262,7 @@ function renderTabs() {
 }
 
 function renderList() {
-  const day = state.days.find((d) => d.day === state.day);
+  const day = dayOf(state.day);
   document.documentElement.style.setProperty('--day', day.color);
   const list = $('#list');
   list.replaceChildren(...day.entries.map(renderEntry), renderFootnote());
@@ -272,7 +276,7 @@ function renderEntry(e) {
     return el('div', { class: 'row lodging' },
       el('span', {}, '🏨'),
       el('span', { class: 'grow' }, e.item.name),
-      el('span', { class: 'time' }, e.end ? `${fmt(e.start)}–${fmt(e.end)}` : fmt(e.start)),
+      el('span', { class: 'time' }, fmtRange(e.start, e.end)),
       el('span', { class: 'more' }));
   }
   return null;
@@ -281,8 +285,7 @@ function renderEntry(e) {
 function renderStop(e) {
   const s = e.item;
   // A zero-duration stop with a note (e.g. covered by the previous stop) shows no time.
-  const time = !s.duration && s.durationNote ? ''
-    : e.end ? `${fmt(e.start)}–${fmt(e.end)}` : fmt(e.start);
+  const time = !s.duration && s.durationNote ? '' : fmtRange(e.start, e.end);
 
   return el('div', { class: 'card', id: `stop-${s.id}` },
     el('div', { class: 'card-head', onclick: () => selectStop(s.id, { pan: true }) },
@@ -308,12 +311,11 @@ function renderLeg(e) {
 
   let main;
   if (e.alt) main = e.label;
-  else if (e.hidden) main = `${MODE_LABEL[e.mode]} ${e.minutes}분`;
   else if (e.minutes == null) main = `${MODE_LABEL[e.mode]} 이동`; // the move note says which stop's time covers it
   else main = `${MODE_LABEL[e.mode]} ${e.minutes}분`;
   if (r) main += ` · ${fmtDist(r.distanceM)}`;
 
-  const timeText = e.start != null && e.end != null ? `${fmt(e.start)}–${fmt(e.end)}` : null;
+  const timeText = e.start != null && e.end != null ? fmtRange(e.start, e.end) : '';
 
   // Grid: [icon | main | time | chevron] on the first row; the detail lines
   // below span main+time+chevron, so they get the full width to the right edge.
@@ -332,7 +334,7 @@ function renderLeg(e) {
   },
   el('span', { class: 'icon' }, MODE_ICON[e.mode]),
   el('div', { class: 'main' }, main, e.alt && e.minutes ? ` · 계획 ${fmtMin(e.minutes)}` : null),
-  el('span', { class: 'time' }, timeText || ''),
+  el('span', { class: 'time' }, timeText),
   el('span', { class: 'more' }, key ? chevron() : null),
   sub.length ? el('div', { class: 'sub' }, sub) : null);
 }
@@ -399,7 +401,7 @@ function addPin(stop, day) {
     zIndex: 3,
     clickable: true,
   });
-  state.pins[stop.id] = { overlay, el: pinEl, day: day.day, stop };
+  state.pins[stop.id] = { overlay, el: pinEl, day: day.day };
 }
 
 function lineStyle(e, day, selected, dimmed) {
@@ -444,7 +446,7 @@ function showDayOnMap() {
 
 function fitDay() {
   if (!state.map) return;
-  const day = state.days.find((d) => d.day === state.day);
+  const day = dayOf(state.day);
   const bounds = new kakao.maps.LatLngBounds();
   for (const s of Object.values(day.stops)) bounds.extend(new kakao.maps.LatLng(s.lat, s.lng));
   state.map.setBounds(bounds, 48, 40, 48, 40);
@@ -463,7 +465,6 @@ function restyleLines() {
 
 function clearSelection() {
   state.selectedLeg = null;
-  state.selectedStop = null;
   document.querySelectorAll('.card.active, .leg.active').forEach((n) => n.classList.remove('active'));
   Object.values(state.pins).forEach((p) => p.el.classList.remove('active'));
   $('#legCard').hidden = true;
@@ -480,7 +481,6 @@ function selectDay(dayNum) {
 
 function selectStop(id, { pan = false, scroll = false } = {}) {
   clearSelection();
-  state.selectedStop = id;
   const card = document.getElementById(`stop-${id}`);
   card?.classList.add('active');
   if (scroll) card?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -527,11 +527,6 @@ function showLegCard(e) {
   card.hidden = false;
 }
 
-/**
- * Open Kakao Map directions from the current location to `stop`.
- * The tab is opened synchronously (popup blockers) and pointed at the URL once
- * the position is known; without a position it falls back to destination-only.
- */
 // The visible label stays short so the three card buttons can share one width;
 // which app opens is in aria-label/title (and the footnote).
 const NAV_LABEL = '🧭 길찾기';
@@ -540,18 +535,26 @@ const NAV_LABEL = '🧭 길찾기';
  * Directions button. Phones: plain app-scheme links (TMAP for car arrivals,
  * KakaoMap otherwise), both starting from the current location; no fallback, so
  * cancelling the OS "open in app?" prompt just leaves the user on this page.
- * Desktops: the Kakao Map website in a new tab.
+ * Desktops: the Kakao Map website in a new tab, from the current position.
  */
 function navButton(s) {
-  if (usesTmap(s)) {
-    return el('a', { class: 'btn', href: tmapToUrl(s), title: '티맵 길찾기', 'aria-label': '티맵 길찾기' }, NAV_LABEL);
-  }
-  if (IS_PHONE) {
-    return el('a', { class: 'btn', href: kakaoAppRouteUrl(s, s.arriveBy), title: '카카오맵 길찾기', 'aria-label': '카카오맵 길찾기' }, NAV_LABEL);
-  }
-  return el('a', { class: 'btn', href: kakaoToUrl(s), target: '_blank', rel: 'noopener', title: '카카오맵 길찾기', 'aria-label': '카카오맵 길찾기', onclick: (ev) => navigateFromHere(ev, s) }, NAV_LABEL);
+  const tmap = IS_PHONE && s.arriveBy === 'car';
+  const label = tmap ? '티맵 길찾기' : '카카오맵 길찾기';
+  const appUrl = tmap ? tmapToUrl(s) : kakaoAppRouteUrl(s, s.arriveBy);
+  return el('a', {
+    class: 'btn',
+    ...mapLink(appUrl, kakaoToUrl(s)),
+    title: label,
+    'aria-label': label,
+    onclick: IS_PHONE ? null : (ev) => navigateFromHere(ev, s),
+  }, NAV_LABEL);
 }
 
+/**
+ * Open Kakao Map directions from the current location to `stop`.
+ * The tab is opened synchronously (popup blockers) and pointed at the URL once
+ * the position is known; without a position it falls back to destination-only.
+ */
 function navigateFromHere(ev, stop) {
   if (!navigator.geolocation) return; // let the plain link handle it
   ev.preventDefault();
@@ -653,10 +656,7 @@ async function main() {
     fetch('data/trip.json', { cache: 'no-cache' }).then((r) => r.json()),
     fetch('data/routes.json', { cache: 'no-cache' }).then((r) => r.json()),
   ]);
-  state.trip = trip;
-  for (const leg of routes.legs) {
-    state.legsByKey[`${leg.from}>${leg.to}${leg.extra ? ':extra' : ''}`] = leg;
-  }
+  for (const leg of routes.legs) state.legsByKey[routeKey(leg.from, leg.to, leg.extra)] = leg;
   state.days = trip.days.map(buildDay);
   state.day = defaultDay();
 

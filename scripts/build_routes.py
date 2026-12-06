@@ -247,7 +247,7 @@ def round_up(minutes: float) -> int:
 
 def apply_estimates(trip: dict[str, Any], lodging: LatLng | None, rest_key: str) -> list[str]:
     """Set planned minutes to rounded estimates until the schedule is stable."""
-    changes: dict[str, str] = {}
+    changes: dict[str, list[Any]] = {}  # leg key -> [label, first old minutes, latest minutes]
     for _ in range(MAX_APPLY_PASSES):
         changed = False
         for leg in collect_legs(trip, lodging):
@@ -258,17 +258,13 @@ def apply_estimates(trip: dict[str, Any], lodging: LatLng | None, rest_key: str)
             if new != old:
                 leg.minutes_owner["minutes"] = new
                 changed = True
-                first = changes.get(leg.key, f"{old}").split(" → ")[0]
-                changes[leg.key] = f"{first} → {new}"
-                changes[leg.key + "#name"] = f"D{leg.day} {leg.src.name} → {leg.dst.name}"
+                label = f"D{leg.day} {leg.src.name} → {leg.dst.name}"
+                changes.setdefault(leg.key, [label, old, new])[2] = new
         if not changed:
             break
     else:
         raise RuntimeError("schedule did not converge")
-    return [
-        f"  {changes[k + '#name']}: {v}분"
-        for k, v in changes.items() if not k.endswith("#name")
-    ]
+    return [f"  {label}: {first} → {new}분" for label, first, new in changes.values()]
 
 
 # ----------------------------------------------------------------------------- main

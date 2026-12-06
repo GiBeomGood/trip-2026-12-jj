@@ -256,13 +256,9 @@ button { font: inherit; color: inherit; }
   flex: none;
   width: 10px;
   color: var(--overlay1);
-  font-size: 16px;
-  line-height: 1;
-  text-align: right;
 }
 .desc { margin: 4px 0 0; font-size: 13px; color: var(--subtext1); }
-.addr { margin: 6px 0 0; font-size: 12px; color: var(--subtext0); }
-.note { margin: 6px 0 0; font-size: 12px; color: var(--subtext0); }
+.addr, .note { margin: 6px 0 0; font-size: 12px; color: var(--subtext0); }
 .chip {
   display: inline-block;
   margin-left: 4px;
@@ -319,19 +315,20 @@ button { font: inherit; color: inherit; }
   column-gap: 8px;
   align-items: start;
   margin: 0 0 4px 18px;
-  padding: 6px 14px 6px 14px;
+  padding: 6px 14px;
   border-left: 3px solid var(--surface1);
   border-right: 1px solid transparent; /* match cards' 1px border so right columns align */
   font-size: 12.5px;
+  /* Icon, time and chevron are each centred in a box exactly one text line tall,
+     so they sit on the centre line of the row's first line. */
+  --line: 18px;
+  line-height: var(--line);
   color: var(--subtext1);
   cursor: default;
 }
 .leg.routed { border-left-color: var(--day); cursor: pointer; border-radius: 0 10px 10px 0; }
 .leg.routed:active, .leg.active { background: color-mix(in srgb, var(--day) 10%, transparent); }
 .leg.alt { border-left-style: dashed; border-left-color: var(--overlay0); }
-/* Icon, time and chevron are each centred in a box exactly one text line tall,
-   so they sit on the centre line of the row's first line. */
-.leg { --line: 18px; line-height: var(--line); }
 .leg .icon, .leg .time, .leg .more { height: var(--line); display: flex; align-items: center; }
 .leg .icon { flex: none; font-size: 15px; line-height: 1; }
 .leg .time { line-height: 1; }
@@ -386,7 +383,7 @@ button { font: inherit; color: inherit; }
     grid-template-areas: "top top" "map tabs" "map list";
   }
   .topbar { grid-area: top; }
-  .map-wrap, .map-wrap.expanded { grid-area: map; height: auto; --map-h: auto; border-right: 1px solid var(--crust); }
+  .map-wrap { grid-area: map; height: auto; border-right: 1px solid var(--crust); }
   #btnExpand { display: none; }
   .tabs { grid-area: tabs; }
   .list { grid-area: list; }
