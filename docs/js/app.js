@@ -99,9 +99,23 @@ const kakaoToUrl = (s) => `https://map.kakao.com/link/to/${encodeURIComponent(s.
 const kakaoLegUrl = (a, b) => `https://map.kakao.com/link/from/${encodeURIComponent(a.name)},${a.lat},${a.lng}/to/${encodeURIComponent(b.name)},${b.lat},${b.lng}`;
 // TMAP app scheme (X = longitude, Y = latitude); TMAP starts from the current location itself.
 const tmapToUrl = (s) => `tmap://route?rGoName=${encodeURIComponent(s.name)}&rGoX=${s.lng}&rGoY=${s.lat}`;
-// The TMAP app only exists on phones; desktops fall back to Kakao.
+// KakaoMap app schemes. Without `sp` the app starts from the current location itself.
+const kakaoAppPlaceUrl = (s) => (s.kakaoId
+  ? `kakaomap://place?id=${s.kakaoId}`
+  : `kakaomap://look?p=${s.lat},${s.lng}`);
+const kakaoAppRouteUrl = (to, mode, from) =>
+  `kakaomap://route?${from ? `sp=${from.lat},${from.lng}&` : ''}ep=${to.lat},${to.lng}&by=${mode === 'car' ? 'CAR' : 'FOOT'}`;
+// The apps only exist on phones; desktops use the Kakao Map website.
 const IS_PHONE = /iPhone|iPod|Android/i.test(navigator.userAgent);
 const usesTmap = (s) => IS_PHONE && s.arriveBy === 'car';
+
+/**
+ * Map link attributes: on phones the app scheme in the same tab (the OS asks
+ * "open in app?" and the page stays put either way); on desktops the website in a new tab.
+ */
+const mapLink = (appUrl, webUrl) => (IS_PHONE
+  ? { href: appUrl }
+  : { href: webUrl, target: '_blank', rel: 'noopener' });
 
 /* ------------------------------------------------------------------ model */
 
@@ -283,7 +297,7 @@ function renderStop(e) {
     s.note ? el('div', { class: 'note' }, s.note) : null,
     el('div', { class: 'actions' },
       el('button', { class: 'btn primary', onclick: () => copyText(s.address) }, '📋 주소 복사'),
-      el('a', { class: 'btn', href: kakaoPlaceUrl(s), target: '_blank', rel: 'noopener' }, '📍 카카오맵'),
+      el('a', { class: 'btn', ...mapLink(kakaoAppPlaceUrl(s), kakaoPlaceUrl(s)) }, '📍 카카오맵'),
       navButton(s)));
 }
 
@@ -326,7 +340,7 @@ function renderLeg(e) {
 function renderFootnote() {
   return el('div', { class: 'footnote' },
     el('div', {}, '이동 시간: 도보는 OpenStreetMap 도보 경로, 차량은 카카오모빌리티 미래 길찾기(해당 날짜·시각 출발 예측) 결과를 10분 단위로 올림한 값이에요.'),
-    el('div', {}, '구간(선)이나 리스트의 이동 줄을 누르면 경로가 강조돼요. 🧭 길찾기는 현재 위치에서 출발해요. 휴대폰에서 차로 가는 장소는 티맵, 나머지는 카카오맵으로 열려요.'),
+    el('div', {}, '구간(선)이나 리스트의 이동 줄을 누르면 경로가 강조돼요. 🧭 길찾기는 현재 위치에서 출발해요. 휴대폰에서는 앱으로 바로 열려요(차로 가는 장소는 티맵, 나머지는 카카오맵).'),
     el('div', {}, '숙소와 숙소를 오가는 구간은 공개하지 않아요.'));
 }
 
@@ -507,7 +521,7 @@ function showLegCard(e) {
     el('div', { class: 'cmp muted' }, compareLines(e).join(' · ')),
     v ? el('div', { class: `verdict ${v.cls}` }, v.text) : null,
     el('div', { class: 'actions' },
-      el('a', { class: 'btn primary', href: kakaoLegUrl(e.from, e.to), target: '_blank', rel: 'noopener' }, '🧭 카카오맵 길찾기')),
+      el('a', { class: 'btn primary', ...mapLink(kakaoAppRouteUrl(e.to, e.mode, e.from), kakaoLegUrl(e.from, e.to)) }, '🧭 카카오맵 길찾기')),
   ].filter(Boolean)); // replaceChildren would print a null as the text "null"
 
   card.hidden = false;
@@ -522,23 +536,20 @@ function showLegCard(e) {
 // which app opens is in aria-label/title (and the footnote).
 const NAV_LABEL = '🧭 길찾기';
 
-/** Directions button: TMAP for car arrivals on phones, Kakao otherwise. */
+/**
+ * Directions button. Phones: plain app-scheme links (TMAP for car arrivals,
+ * KakaoMap otherwise), both starting from the current location; no fallback, so
+ * cancelling the OS "open in app?" prompt just leaves the user on this page.
+ * Desktops: the Kakao Map website in a new tab.
+ */
 function navButton(s) {
-  return usesTmap(s)
-    ? el('a', { class: 'btn', href: tmapToUrl(s), title: '티맵 길찾기', 'aria-label': '티맵 길찾기', onclick: (ev) => openTmap(ev, s) }, NAV_LABEL)
-    : el('a', { class: 'btn', href: kakaoToUrl(s), target: '_blank', rel: 'noopener', title: '카카오맵 길찾기', 'aria-label': '카카오맵 길찾기', onclick: (ev) => navigateFromHere(ev, s) }, NAV_LABEL);
-}
-
-/** Open TMAP; if the app doesn't take over (not installed), fall back to Kakao. */
-function openTmap(ev, stop) {
-  ev.preventDefault();
-  const fallback = setTimeout(() => {
-    if (document.hidden) return;
-    toast('티맵을 열지 못해서 카카오맵으로 열어요');
-    window.location.href = kakaoToUrl(stop);
-  }, 1500);
-  document.addEventListener('visibilitychange', () => clearTimeout(fallback), { once: true });
-  window.location.href = tmapToUrl(stop);
+  if (usesTmap(s)) {
+    return el('a', { class: 'btn', href: tmapToUrl(s), title: '티맵 길찾기', 'aria-label': '티맵 길찾기' }, NAV_LABEL);
+  }
+  if (IS_PHONE) {
+    return el('a', { class: 'btn', href: kakaoAppRouteUrl(s, s.arriveBy), title: '카카오맵 길찾기', 'aria-label': '카카오맵 길찾기' }, NAV_LABEL);
+  }
+  return el('a', { class: 'btn', href: kakaoToUrl(s), target: '_blank', rel: 'noopener', title: '카카오맵 길찾기', 'aria-label': '카카오맵 길찾기', onclick: (ev) => navigateFromHere(ev, s) }, NAV_LABEL);
 }
 
 function navigateFromHere(ev, stop) {
