@@ -26,6 +26,19 @@ const state = {
 
 /* ------------------------------------------------------------------ utils */
 
+// Drawn rather than a text glyph so it centres exactly in its box.
+function chevron() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('class', 'chev');
+  svg.setAttribute('viewBox', '0 0 7 11');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', 'M1.5 1.5L5.5 5.5L1.5 9.5');
+  svg.append(path);
+  return svg;
+}
+
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -270,8 +283,7 @@ function renderStop(e) {
     s.note ? el('div', { class: 'note' }, s.note) : null,
     el('div', { class: 'actions' },
       el('button', { class: 'btn primary', onclick: () => copyText(s.address) }, '📋 주소 복사'),
-      el('a', { class: 'btn', href: kakaoPlaceUrl(s), target: '_blank', rel: 'noopener' }, '카카오맵'),
-      // Last on purpose: its label width varies by app, and nothing follows it.
+      el('a', { class: 'btn', href: kakaoPlaceUrl(s), target: '_blank', rel: 'noopener' }, '📍 카카오맵'),
       navButton(s)));
 }
 
@@ -289,21 +301,26 @@ function renderLeg(e) {
 
   const timeText = e.start != null && e.end != null ? `${fmt(e.start)}–${fmt(e.end)}` : null;
 
+  // Grid: [icon | main | time | chevron] on the first row; the detail lines
+  // below span main+time+chevron, so they get the full width to the right edge.
+  const sub = [
+    e.hidden ? el('div', { class: 'cmp muted' }, '숙소 구간 · 지도 비공개') : null,
+    r ? el('div', { class: 'cmp' },
+      compareLines(e).join(' · '),
+      v ? [' ', el('span', { class: `verdict ${v.cls}` }, v.text)] : null) : null,
+    e.note ? el('div', { class: 'cmp muted' }, e.note) : null,
+  ].filter(Boolean);
+
   return el('div', {
     class: `leg${key ? ' routed' : ''}${e.alt ? ' alt' : ''}`,
     id: key ? `leg-${key}` : null,
     onclick: key ? () => selectLeg(key, { pan: true }) : null,
   },
   el('span', { class: 'icon' }, MODE_ICON[e.mode]),
-  el('div', { class: 'body' },
-    el('div', { class: 'main' }, main, e.alt && e.minutes ? ` · 계획 ${fmtMin(e.minutes)}` : null),
-    e.hidden ? el('div', { class: 'cmp muted' }, '숙소 구간 · 지도 비공개') : null,
-    r ? el('div', { class: 'cmp' },
-      compareLines(e).join(' · '),
-      v ? [' ', el('span', { class: `verdict ${v.cls}` }, v.text)] : null) : null,
-    e.note ? el('div', { class: 'cmp muted' }, e.note) : null),
+  el('div', { class: 'main' }, main, e.alt && e.minutes ? ` · 계획 ${fmtMin(e.minutes)}` : null),
   el('span', { class: 'time' }, timeText || ''),
-  el('span', { class: 'more' }, key ? '›' : ''));
+  el('span', { class: 'more' }, key ? chevron() : null),
+  sub.length ? el('div', { class: 'sub' }, sub) : null);
 }
 
 function renderFootnote() {
@@ -481,7 +498,7 @@ function showLegCard(e) {
   const card = $('#legCard');
   const v = verdict(e);
   const title = `${e.from.label} ${e.from.name} → ${e.to.label} ${e.to.name}`;
-  card.replaceChildren(
+  card.replaceChildren(...[
     el('button', { class: 'close', 'aria-label': '닫기', onclick: clearSelection }, '×'),
     el('h3', {}, title),
     el('div', { class: 'cmp' },
@@ -491,7 +508,8 @@ function showLegCard(e) {
     v ? el('div', { class: `verdict ${v.cls}` }, v.text) : null,
     el('div', { class: 'actions' },
       el('a', { class: 'btn primary', href: kakaoLegUrl(e.from, e.to), target: '_blank', rel: 'noopener' }, '🧭 카카오맵 길찾기')),
-  );
+  ].filter(Boolean)); // replaceChildren would print a null as the text "null"
+
   card.hidden = false;
 }
 
@@ -500,13 +518,15 @@ function showLegCard(e) {
  * The tab is opened synchronously (popup blockers) and pointed at the URL once
  * the position is known; without a position it falls back to destination-only.
  */
-const NAV_LABELS = { tmap: '🧭 티맵 길찾기', kakao: '🧭 카카오맵 길찾기' };
+// The visible label stays short so the three card buttons can share one width;
+// which app opens is in aria-label/title (and the footnote).
+const NAV_LABEL = '🧭 길찾기';
 
 /** Directions button: TMAP for car arrivals on phones, Kakao otherwise. */
 function navButton(s) {
   return usesTmap(s)
-    ? el('a', { class: 'btn', href: tmapToUrl(s), onclick: (ev) => openTmap(ev, s) }, NAV_LABELS.tmap)
-    : el('a', { class: 'btn', href: kakaoToUrl(s), target: '_blank', rel: 'noopener', onclick: (ev) => navigateFromHere(ev, s) }, NAV_LABELS.kakao);
+    ? el('a', { class: 'btn', href: tmapToUrl(s), title: '티맵 길찾기', 'aria-label': '티맵 길찾기', onclick: (ev) => openTmap(ev, s) }, NAV_LABEL)
+    : el('a', { class: 'btn', href: kakaoToUrl(s), target: '_blank', rel: 'noopener', title: '카카오맵 길찾기', 'aria-label': '카카오맵 길찾기', onclick: (ev) => navigateFromHere(ev, s) }, NAV_LABEL);
 }
 
 /** Open TMAP; if the app doesn't take over (not installed), fall back to Kakao. */
@@ -559,11 +579,47 @@ function locateMe() {
 }
 
 function toggleExpand() {
-  $('#mapWrap').classList.toggle('expanded');
-  setTimeout(() => state.map?.relayout(), 220);
+  const on = $('#mapWrap').classList.toggle('expanded');
+  document.body.classList.toggle('map-expanded', on); // CSS hides the list on phones
+  // The ResizeObserver in initMap relayouts and refits the map.
 }
 
 /* ------------------------------------------------------------------ boot */
+
+/**
+ * Backstop for iOS Safari, where touch-action and gesture events don't always
+ * stop page zoom: cancel any multi-finger touch (pinch, two-finger drag) and
+ * the second tap of a double tap. A cancelled tap loses its click, so the
+ * click is replayed and quick successive taps on buttons still work.
+ */
+function guardZoom(zone) {
+  let start = null;   // { t, x, y } of the current single-finger touch
+  let lastTap = 0;
+  const multi = (ev) => { if (ev.touches.length > 1) ev.preventDefault(); };
+  zone.addEventListener('touchstart', (ev) => {
+    multi(ev);
+    const p = ev.touches[0];
+    start = ev.touches.length === 1 ? { t: Date.now(), x: p.clientX, y: p.clientY } : null;
+  }, { passive: false });
+  zone.addEventListener('touchmove', multi, { passive: false });
+  zone.addEventListener('touchend', (ev) => {
+    if (!start || ev.touches.length) return;
+    const p = ev.changedTouches[0];
+    const now = Date.now();
+    const isTap = now - start.t < 300 && Math.hypot(p.clientX - start.x, p.clientY - start.y) < 10;
+    start = null;
+    if (!isTap) return;
+    if (now - lastTap < 350) {
+      ev.preventDefault();
+      const ctl = ev.target.closest('a, button');
+      if (ctl) ctl.click();
+      else ev.target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      lastTap = 0;
+    } else {
+      lastTap = now;
+    }
+  }, { passive: false });
+}
 
 function defaultDay() {
   const today = new Date();
@@ -620,6 +676,7 @@ async function main() {
       $(zone).addEventListener(type, (ev) => ev.stopPropagation(), { passive: true });
     }
   }
+  for (const zone of ['.topbar', '#tabs', '#list', '.map-tools', '#legCard']) guardZoom($(zone));
 
   $('#btnLocate').addEventListener('click', locateMe);
   $('#btnFit').addEventListener('click', () => { clearSelection(); fitDay(); });
