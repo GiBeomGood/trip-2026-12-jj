@@ -76,7 +76,8 @@ class Leg:
 
     @property
     def key(self) -> str:
-        return f"{self.src.key}>{self.dst.key}"
+        # Day-qualified, matching routeKey() in app.js, so a pair repeated on two days stays distinct.
+        return f"{self.day}:{self.src.key}>{self.dst.key}{':extra' if self.extra else ''}"
 
     @property
     def hidden(self) -> bool:
@@ -271,14 +272,14 @@ def apply_estimates(trip: dict[str, Any], lodging: LatLng | None, rest_key: str)
 
 
 def build(apply: bool) -> None:
-    trip = json.loads(TRIP_PATH.read_text())
-    lodging_raw = json.loads(LODGING_PATH.read_text()) if LODGING_PATH.exists() else None
+    trip = json.loads(TRIP_PATH.read_text(encoding="utf-8"))
+    lodging_raw = json.loads(LODGING_PATH.read_text(encoding="utf-8")) if LODGING_PATH.exists() else None
     lodging = (lodging_raw["lat"], lodging_raw["lng"]) if lodging_raw else None
-    rest_key = REST_KEY_PATH.read_text().strip()
+    rest_key = REST_KEY_PATH.read_text(encoding="utf-8").strip()
 
     if apply:
         changes = apply_estimates(trip, lodging, rest_key)
-        TRIP_PATH.write_text(json.dumps(trip, ensure_ascii=False, indent=2) + "\n")
+        TRIP_PATH.write_text(json.dumps(trip, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print("planned minutes updated:" if changes else "planned minutes unchanged")
         print("\n".join(changes))
         print()
@@ -325,7 +326,7 @@ def build(apply: bool) -> None:
         if not leg.hidden:
             public.append(entry)
 
-    ROUTES_PATH.write_text(json.dumps({"legs": public}, ensure_ascii=False))
+    ROUTES_PATH.write_text(json.dumps({"legs": public}, ensure_ascii=False), encoding="utf-8")
     print("\n".join(report))
     print(f"\nwrote {ROUTES_PATH.relative_to(ROOT)} ({len(public)} public legs, "
           f"{ROUTES_PATH.stat().st_size / 1024:.1f} KiB)")

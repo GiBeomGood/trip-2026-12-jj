@@ -81,16 +81,21 @@ function toast(msg) {
 }
 
 async function copyText(text) {
+  let ok = true;
   try {
     await navigator.clipboard.writeText(text);
   } catch {
     const ta = el('textarea', { style: 'position:fixed;opacity:0' }, text);
     document.body.append(ta);
     ta.select();
-    document.execCommand('copy');
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
     ta.remove();
   }
-  toast('주소를 복사했어요');
+  toast(ok ? '주소를 복사했어요' : '복사하지 못했어요. 주소를 길게 눌러 복사해 주세요');
 }
 
 const kakaoPlaceUrl = (s) => (s.kakaoId
@@ -117,8 +122,11 @@ const mapLink = (appUrl, webUrl) => (IS_PHONE
   ? { href: appUrl }
   : { href: webUrl, target: '_blank', rel: 'noopener' });
 
-/** Key of a routed leg in routes.json; extra (alternative) legs get their own key. */
-const routeKey = (from, to, extra) => `${from}>${to}${extra ? ':extra' : ''}`;
+/**
+ * Key of a routed leg in routes.json (matches Leg.key in build_routes.py).
+ * Day-qualified so a stop pair repeated on two days stays distinct; extra legs get their own key.
+ */
+const routeKey = (day, from, to, extra) => `${day}:${from}>${to}${extra ? ':extra' : ''}`;
 const dayOf = (n) => state.days.find((d) => d.day === n);
 
 /* ------------------------------------------------------------------ model */
@@ -140,7 +148,7 @@ function buildDay(day) {
   const flushLeg = (dest) => {
     if (!prev) return;
     const hidden = prev.lodging || dest.lodging;
-    const route = !hidden ? state.legsByKey[routeKey(prev.stop.id, dest.stop.id)] : null;
+    const route = !hidden ? state.legsByKey[routeKey(day.day, prev.stop.id, dest.stop.id)] : null;
     if (!moves.length && !route) return;
     const minutes = moves.some((m) => m.minutes != null)
       ? moves.reduce((s, m) => s + (m.minutes || 0), 0) : null;
@@ -159,6 +167,10 @@ function buildDay(day) {
   };
 
   for (const item of day.items) {
+    if (!['move', 'stop', 'lodging'].includes(item.type)) {
+      console.warn(`Day ${day.day}: skipping item with unknown type "${item.type}"`, item);
+      continue;
+    }
     if (item.type === 'move') {
       if (!moves.length) moveStart = clock;
       moves.push(item);
@@ -191,8 +203,12 @@ function buildDay(day) {
   }
 
   for (const extra of day.extraLegs || []) {
-    const route = state.legsByKey[routeKey(extra.from, extra.to, true)];
+    const route = state.legsByKey[routeKey(day.day, extra.from, extra.to, true)];
     const at = entries.findIndex((e) => e.kind === 'stop' && e.item.id === extra.to);
+    if (at < 0 || !stops[extra.from]) {
+      console.warn(`Day ${day.day}: skipping extra leg with unknown stop`, extra);
+      continue;
+    }
     entries.splice(at, 0, {
       kind: 'leg',
       alt: true,
@@ -217,7 +233,8 @@ function buildDay(day) {
 }
 
 function legKey(entry) {
-  return entry.route ? routeKey(entry.route.from, entry.route.to, entry.alt) : null;
+  const r = entry.route;
+  return r ? routeKey(r.day, r.from, r.to, entry.alt) : null;
 }
 
 /** Compare the plan's minutes with the routed estimate. */
@@ -293,7 +310,7 @@ function renderStop(e) {
       el('span', { class: 'card-title' }, s.name, s.optional ? el('span', { class: 'chip' }, '선택') : null),
       el('span', { class: 'time' }, time),
       el('span', { class: 'more' })),
-    s.desc ? el('div', { class: 'desc' }, s.desc,
+    s.desc || s.durationNote || s.cost != null ? el('div', { class: 'desc' }, s.desc,
       s.durationNote ? el('span', { class: 'chip' }, s.durationNote) : null,
       s.cost != null ? el('span', { class: 'chip' }, s.cost ? `2인 ${s.cost.toLocaleString()}원` : '무료') : null) : null,
     el('div', { class: 'addr' }, s.address),
@@ -312,7 +329,7 @@ function renderLeg(e) {
   let main;
   if (e.alt) main = e.label;
   else if (e.minutes == null) main = `${MODE_LABEL[e.mode]} 이동`; // the move note says which stop's time covers it
-  else main = `${MODE_LABEL[e.mode]} ${e.minutes}분`;
+  else main = `${MODE_LABEL[e.mode]} ${fmtMin(e.minutes)}`;
   if (r) main += ` · ${fmtDist(r.distanceM)}`;
 
   const timeText = e.start != null && e.end != null ? fmtRange(e.start, e.end) : '';
@@ -446,9 +463,16 @@ function showDayOnMap() {
 
 function fitDay() {
   if (!state.map) return;
-  const day = dayOf(state.day);
+  const stops = Object.values(dayOf(state.day).stops);
+  if (!stops.length) return; // nothing to frame; keep the current view
+  if (stops.length === 1) {
+    // Zero-size bounds would zoom all the way in.
+    state.map.setLevel(4);
+    state.map.setCenter(new kakao.maps.LatLng(stops[0].lat, stops[0].lng));
+    return;
+  }
   const bounds = new kakao.maps.LatLngBounds();
-  for (const s of Object.values(day.stops)) bounds.extend(new kakao.maps.LatLng(s.lat, s.lng));
+  for (const s of stops) bounds.extend(new kakao.maps.LatLng(s.lat, s.lng));
   state.map.setBounds(bounds, 48, 40, 48, 40);
 }
 
@@ -559,20 +583,29 @@ function navigateFromHere(ev, stop) {
   if (!navigator.geolocation) return; // let the plain link handle it
   ev.preventDefault();
   const win = window.open('', '_blank');
+  if (win) win.opener = null; // window.open drops the link's rel="noopener"
+  let done = false;
   const go = (url) => {
+    if (done) return;
+    done = true;
+    clearTimeout(giveUp);
     if (win && !win.closed) win.location.href = url;
     else window.location.href = url;
   };
+  const destinationOnly = () => {
+    toast('위치를 못 가져와서 도착지만 설정했어요');
+    go(kakaoToUrl(stop));
+  };
+  // The geolocation timeout only starts once permission is granted, so an
+  // ignored or dismissed prompt would leave the new tab blank forever.
+  const giveUp = setTimeout(destinationOnly, 10000);
   toast('현재 위치 확인 중…');
   navigator.geolocation.getCurrentPosition(
     (pos) => go(kakaoLegUrl(
       { name: '내 위치', lat: pos.coords.latitude, lng: pos.coords.longitude },
       stop,
     )),
-    () => {
-      toast('위치를 못 가져와서 도착지만 설정했어요');
-      go(kakaoToUrl(stop));
-    },
+    destinationOnly,
     { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 },
   );
 }
@@ -656,7 +689,7 @@ async function main() {
     fetch('data/trip.json', { cache: 'no-cache' }).then((r) => r.json()),
     fetch('data/routes.json', { cache: 'no-cache' }).then((r) => r.json()),
   ]);
-  for (const leg of routes.legs) state.legsByKey[routeKey(leg.from, leg.to, leg.extra)] = leg;
+  for (const leg of routes.legs) state.legsByKey[routeKey(leg.day, leg.from, leg.to, leg.extra)] = leg;
   state.days = trip.days.map(buildDay);
   state.day = defaultDay();
 
