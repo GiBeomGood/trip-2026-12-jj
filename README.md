@@ -17,7 +17,6 @@ docs/                  GitHub Pages로 배포되는 사이트 (빌드 없음, No
   css/style.css        레이아웃·컴포넌트 스타일
   data/trip.json       일정 원본: 날짜, 장소, 주소, 좌표, 소요시간
   data/routes.json     경로선과 검증 시간 (스크립트로 생성)
-plan/itinerary.xlsx    숙소 정보를 뺀 엑셀 계획
 scripts/
   build_routes.py      경로 계산 (도보: OSM, 차량: 카카오모빌리티 미래 길찾기)
   kakao_search.py      카카오 장소 검색으로 좌표 찾기
@@ -26,8 +25,7 @@ private/               (gitignore) 로컬 전용
   rest_key             카카오 REST API 키
   js_key               카카오 JavaScript 키 (사이트에는 index.html에 직접 들어감)
   lodging.json         숙소 좌표 {"lat": ..., "lng": ...}. 없으면 숙소 구간은 건너뜀
-  itinerary.xlsx       원본 엑셀
-  sanitize_xlsx.py     원본 → plan/itinerary.xlsx 공개본 생성
+  itinerary.xlsx       여행 계획 엑셀 (자유 형식, 사이트와 무관. 확정된 일정만 trip.json에 옮김)
 ```
 
 다른 컴퓨터에서는 `private/` 폴더만 따로 옮기면 됨.
@@ -39,7 +37,6 @@ uv sync
 uv run python scripts/kakao_search.py "장소 이름"     # 좌표 찾기 → trip.json에 입력
 uv run python scripts/build_routes.py                 # 경로·검증 시간 재생성
 uv run python scripts/build_routes.py --apply         # 이동 시간을 검증값(10분 올림)으로 갱신 후 재생성
-uv run python private/sanitize_xlsx.py                # 엑셀 공개본 갱신
 uv run python scripts/stamp_assets.py                 # CSS/JS 수정 후 커밋 전에 실행
 uv run python -m http.server 8000 -d docs             # http://localhost:8000 미리보기
 ```
